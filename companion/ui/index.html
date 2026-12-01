@@ -23,6 +23,13 @@
       <p id="listener-message" class="secondary" role="status"></p>
       <ul id="addresses" class="addresses" aria-label="PC addresses"></ul>
     </section>
+    <section class="pair-android">
+      <div>
+        <h2>Android wireless debugging</h2>
+        <p class="secondary">Pair this PC with your phone using Android Settings.</p>
+      </div>
+      <button id="show-qr" type="button" aria-haspopup="dialog">Show pairing QR</button>
+    </section>
     <section class="enrollment">
       <div>
         <h2>Phone setup code</h2>
@@ -42,5 +49,26 @@
     <p id="activity" class="secondary activity" hidden></p>
     <p id="error" class="error" role="alert" hidden></p>
   </main>
+  <dialog id="pair-dialog" aria-labelledby="qr-title">
+    <h2 id="qr-title">Pair this PC with Android</h2>
+    <div id="qr-body">
+      <svg id="pair-qr" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ADB pairing QR code" hidden>
+        <rect width="100%" height="100%" fill="#fff"></rect>
+        <path id="qr-modules" fill="#000"></path>
+      </svg>
+      <div>
+        <div id="qr-instructions" hidden>
+          <p>On your phone, open <strong>Developer options → Wireless debugging</strong>. Tap <strong>Pair device with QR code</strong> and scan this square.</p>
+          <details><summary>PC still waiting after scanning?</summary><p class="secondary">In Wi-Fi ADB, open <strong>Pair this phone → Help PC find this phone</strong>, then scan the QR again in Android Settings.</p></details>
+        </div>
+        <p id="qr-result" role="status"></p>
+        <p id="qr-countdown" class="secondary" hidden></p>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button id="qr-new" type="button" class="primary" hidden>New pairing QR</button>
+      <button id="qr-close" type="button">Cancel</button>
+    </div>
+  </dialog>
 </body>
 </html>

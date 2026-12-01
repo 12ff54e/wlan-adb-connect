@@ -1,4 +1,7 @@
-use crate::service::{Service, Snapshot};
+use crate::{
+    qr_pair::QrView,
+    service::{Service, Snapshot},
+};
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +26,16 @@ fn copy_setup_code(service: State<'_, Arc<Service>>) -> Result<(), String> {
     clipboard_win::set_clipboard_string(&code).map_err(|_| {
         "Windows could not open the clipboard. Try copying the code again.".to_string()
     })
+}
+
+#[tauri::command]
+fn start_qr_pairing(service: State<'_, Arc<Service>>) -> Result<QrView, String> {
+    service.start_qr_pairing()
+}
+
+#[tauri::command]
+fn cancel_qr_pairing(service: State<'_, Arc<Service>>) -> QrView {
+    service.cancel_qr_pairing()
 }
 
 #[tauri::command]
@@ -88,6 +101,8 @@ pub fn run(listen: SocketAddrV4, adb: PathBuf) -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             companion_status,
             copy_setup_code,
+            start_qr_pairing,
+            cancel_qr_pairing,
             hide_to_tray
         ])
         .run(tauri::generate_context!())

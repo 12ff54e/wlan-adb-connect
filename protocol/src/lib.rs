@@ -60,11 +60,32 @@ pub enum Request {
         connect_port: Option<u16>,
         code: String,
     },
+    QrPort {
+        service: String,
+        port: u16,
+    },
 }
 
 impl Request {
     pub fn validate(&self) -> Result<(), String> {
         let port = match self {
+            Self::QrPort { service, port } => {
+                // QR service names are DNS labels chosen by the companion.
+                if service.len() > 63
+                    || !service.strip_prefix("studio-").is_some_and(|suffix| {
+                        !suffix.is_empty()
+                            && suffix
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                {
+                    return Err("Invalid QR pairing service name.".into());
+                }
+                if *port == 0 {
+                    return Err("Invalid QR pairing port.".into());
+                }
+                return Ok(());
+            }
             Self::Connect { port } => port,
             Self::Pair {
                 port,
@@ -251,6 +272,10 @@ mod tests {
                 code: "001234".to_owned(),
             },
             Request::Connect { port: None },
+            Request::QrPort {
+                service: "studio-ownphone123".into(),
+                port: 31123,
+            },
         ] {
             let (mut client, mut server) = tcp_pair();
             let key = Secret::generate().unwrap();
@@ -303,6 +328,14 @@ mod tests {
                 code: "001234".to_owned(),
             },
             Request::Connect { port: Some(0) },
+            Request::QrPort {
+                service: "unrelated".into(),
+                port: 31123,
+            },
+            Request::QrPort {
+                service: "studio-valid".into(),
+                port: 0,
+            },
         ] {
             let (mut client, mut server) = tcp_pair();
             let key = Secret::generate().unwrap();

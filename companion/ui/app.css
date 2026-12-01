@@ -35,6 +35,8 @@ ul { list-style: none; padding: 0; }
 .addresses { display: flex; gap: 6px 9px; flex-wrap: wrap; }
 .addresses:not(:empty) { margin-top: 9px; }
 .addresses li { background: #222d31; padding: 3px 8px; border-radius: 4px; font: .88rem/1.55 Consolas, monospace; }
+.pair-android { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#show-qr { flex: none; }
 .enrollment { background: #1d2926; border-color: #455d4a; }
 .code-row { margin-top: 10px; gap: 24px; }
 #code { font: 600 clamp(2rem, 6vw, 2.65rem)/1.25 Consolas, monospace; letter-spacing: .12em; color: #d5efc5; font-variant-numeric: tabular-nums; }
@@ -49,9 +51,24 @@ ul { list-style: none; padding: 0; }
 .device-state[data-online="true"] { color: #c1e8a7; }
 .activity, .error { margin: 14px 2px 0; overflow-wrap: anywhere; }
 .error { color: #ffccb5; }
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: #182125; color: #e8efee; border: 1px solid #51615e; border-radius: 14px; padding: 23px; }
+dialog::backdrop { background: rgb(3 8 10 / 74%); }
+dialog h2 { font-size: 1.22rem; }
+#qr-body { display: flex; align-items: center; gap: 22px; margin: 18px 0; }
+#pair-qr { width: 232px; max-width: 100%; height: auto; aspect-ratio: 1; flex: none; shape-rendering: crispEdges; forced-color-adjust: none; }
+#qr-result { color: #c4debb; overflow-wrap: anywhere; }
+#qr-result[data-state="error"] { color: #ffccb5; }
+#qr-instructions:not([hidden]) + #qr-result { margin-top: 13px; }
+#qr-countdown { margin-top: 4px; font-variant-numeric: tabular-nums; }
+#qr-instructions details { margin-top: 10px; font-size: .91rem; }
+#qr-instructions summary { cursor: pointer; color: #c4debb; }
+#qr-instructions details p { margin-top: 5px; }
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 [hidden], p:empty { display: none; }
 @media(max-width: 540px) {
   main { padding: 18px 16px; }
   header { gap: 8px; margin-bottom: 15px; }
   h1 { font-size: 1.27rem; }
+  #qr-body { flex-direction: column; align-items: start; gap: 14px; }
+  #pair-qr { align-self: center; width: min(216px, 48vh); }
 }

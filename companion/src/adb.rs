@@ -352,6 +352,9 @@ pub(crate) fn pair_at(address: SocketAddrV4, password: &str, run: &Run) -> Resul
 fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String> {
     request.validate()?;
     let (prefix, connected) = match request {
+        Request::QrPort { .. } => {
+            return Err("A QR pairing session on the PC must accept the port.".into())
+        }
         Request::Connect { port } => ("", connect(peer, port, run)?),
         Request::Pair {
             port,

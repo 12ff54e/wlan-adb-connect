@@ -3,11 +3,15 @@
 const byId = (id) => document.getElementById(id);
 const invoke = (name) => window.__TAURI__.core.invoke(name);
 const copy = byId("copy");
+const qrDialog = byId("pair-dialog");
 let timer;
 let fetching = false;
 let copying = false;
 let shownCode;
 let lastDevices;
+let qrMatrix;
+let qrRevision = 0;
+let changingQr = false;
 
 function message(error) {
   return typeof error === "string" ? error : error?.message || "The companion could not complete this action.";
@@ -48,6 +52,90 @@ function renderDevices(devices, error) {
   }
 }
 
+function drawQr(modules) {
+  const svg = byId("pair-qr");
+  if (!modules?.length) {
+    svg.setAttribute("hidden", "");
+    byId("qr-modules").removeAttribute("d");
+    qrMatrix = null;
+    return;
+  }
+  const matrix = JSON.stringify(modules);
+  if (matrix === qrMatrix) return;
+  // Leave a four-module quiet zone inside the white square on every edge.
+  const size = modules.length + 8;
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  const path = [];
+  for (const [y, row] of modules.entries()) {
+    for (const [x, dark] of row.entries()) {
+      if (dark) path.push(`M${x + 4} ${y + 4}h1v1h-1z`);
+    }
+  }
+  byId("qr-modules").setAttribute("d", path.join(""));
+  svg.removeAttribute("hidden");
+  qrMatrix = matrix;
+}
+
+function renderQr(qr) {
+  const result = byId("qr-result");
+  if (qr.state === "idle" && result.dataset.state === "error") return;
+  const waiting = qr.state === "waiting";
+  const active = waiting || qr.state === "pairing";
+  drawQr(waiting ? qr.modules : null);
+  byId("qr-instructions").hidden = !waiting;
+  const detail = qr.message || "Pairing stopped. Generate a new code to try again.";
+  if (result.textContent !== detail) result.textContent = detail;
+  result.dataset.state = qr.state;
+  const countdown = byId("qr-countdown");
+  countdown.hidden = !waiting;
+  countdown.textContent = waiting ? `Expires in ${qr.seconds_remaining}s` : "";
+  byId("qr-new").hidden = active || qr.state === "starting";
+  byId("qr-close").textContent = waiting || qr.state === "starting" ? "Cancel" : "Close";
+}
+
+function qrBusy(value) {
+  changingQr = value;
+  byId("qr-new").disabled = byId("qr-close").disabled = value;
+}
+
+async function startQr() {
+  if (changingQr) return;
+  qrRevision++;
+  if (!qrDialog.open) qrDialog.showModal();
+  renderQr({state: "starting", message: "Preparing pairing code…"});
+  qrBusy(true);
+  try {
+    renderQr(await invoke("start_qr_pairing"));
+  } catch (error) {
+    renderQr({state: "error", message: message(error)});
+  } finally {
+    qrBusy(false);
+    byId("qr-close").focus();
+  }
+}
+
+async function closeQr() {
+  if (changingQr) return;
+  qrRevision++;
+  qrBusy(true);
+  try {
+    if (byId("qr-result").dataset.state !== "pairing") {
+      const status = await invoke("cancel_qr_pairing");
+      if (status?.state === "pairing") {
+        renderQr(status);
+        return;
+      }
+    }
+    drawQr(null);
+    qrDialog.close();
+    byId("show-qr").focus();
+  } catch (error) {
+    renderQr({state: "error", message: message(error)});
+  } finally {
+    qrBusy(false);
+  }
+}
+
 function render(snapshot) {
   const status = byId("listener-status");
   status.textContent = snapshot.listening ? "Listening" : "Not listening";
@@ -80,14 +168,21 @@ async function refresh() {
   clearTimeout(timer);
   if (document.hidden || fetching) return;
   fetching = true;
+  const revision = qrRevision;
   try {
     const snapshot = await invoke("companion_status");
-    if (!document.hidden) render(snapshot);
+    if (!document.hidden) {
+      render(snapshot);
+      if (qrDialog.open && !changingQr && revision === qrRevision) renderQr(snapshot.qr_pairing);
+    }
   } catch (error) {
     shownCode = null;
     byId("code").textContent = "—";
     copy.disabled = true;
     showError(message(error));
+    if (qrDialog.open && !changingQr && revision === qrRevision) {
+      renderQr({state: "error", message: message(error)});
+    }
   } finally {
     fetching = false;
     if (!document.hidden) timer = setTimeout(refresh, 1000);
@@ -110,6 +205,13 @@ copy.addEventListener("click", async () => {
   }
 });
 
+byId("show-qr").addEventListener("click", startQr);
+byId("qr-new").addEventListener("click", startQr);
+byId("qr-close").addEventListener("click", closeQr);
+qrDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeQr();
+});
 byId("hide").addEventListener("click", async () => {
   try { await invoke("hide_to_tray"); } catch (error) { showError(message(error)); }
 });

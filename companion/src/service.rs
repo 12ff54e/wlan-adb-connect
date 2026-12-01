@@ -1,4 +1,8 @@
-use crate::{adb, key, setup_codes::SetupCodes};
+use crate::{
+    adb, key,
+    qr_pair::{QrPairing, QrView},
+    setup_codes::SetupCodes,
+};
 use serde::Serialize;
 use std::env;
 use std::io::{self, Read, Write};
@@ -53,6 +57,7 @@ pub struct Snapshot {
     pub last_activity: Option<String>,
     pub setup_code: Option<String>,
     pub seconds_remaining: u64,
+    pub qr_pairing: QrView,
 }
 
 struct State {
@@ -67,6 +72,7 @@ pub struct Service {
     state: Mutex<State>,
     ready: Condvar,
     codes: Mutex<SetupCodes>,
+    qr: Arc<QrPairing>,
     listen: SocketAddrV4,
     adb: PathBuf,
 }
@@ -122,6 +128,7 @@ impl Service {
             }),
             ready: Condvar::new(),
             codes: Mutex::new(SetupCodes::default()),
+            qr: Arc::new(QrPairing::default()),
         });
         let listener = service.clone();
         thread::spawn(move || {
@@ -163,6 +170,7 @@ impl Service {
             last_activity: state.last_activity.clone(),
             setup_code: None,
             seconds_remaining: 0,
+            qr_pairing: self.qr.snapshot(),
         }
     }
 
@@ -187,6 +195,14 @@ impl Service {
             .display(Instant::now())?
             .0
             .ok_or_else(|| "Wait for the next setup code.".into())
+    }
+
+    pub fn start_qr_pairing(&self) -> Result<QrView, String> {
+        self.qr.start(&self.adb)
+    }
+
+    pub fn cancel_qr_pairing(&self) -> QrView {
+        self.qr.cancel()
     }
 
     fn monitor_adb(&self) {
@@ -280,6 +296,20 @@ impl Service {
         }
         serve(&mut stream, secret, |request| {
             let action = match &request {
+                Request::QrPort { service, port } => {
+                    let accepted = self
+                        .qr
+                        .offer_endpoint(service, SocketAddrV4::new(*peer.ip(), *port));
+                    return wlan_adb_protocol::Reply {
+                        ok: accepted,
+                        message: if accepted {
+                            "Sent the pairing port. Check the result in the Windows companion."
+                        } else {
+                            "This QR code is no longer waiting. Check the Windows companion for the pairing result."
+                        }.into(),
+                        connected_port: None,
+                    };
+                }
                 Request::Pair { .. } => "Pairing",
                 Request::Connect { .. } => "Connecting",
             };

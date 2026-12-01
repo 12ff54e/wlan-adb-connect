@@ -4,6 +4,7 @@ mod adb;
 #[cfg(windows)]
 mod desktop;
 mod key;
+mod qr_pair;
 mod service;
 mod setup_codes;
 

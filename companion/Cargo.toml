@@ -7,9 +7,11 @@ publish = false
 [dependencies]
 getrandom = "0.2"
 if-addrs = "0.15"
+qrcodegen = "1.8"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 wlan-adb-protocol = { path = "../protocol" }
+zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
