@@ -4,7 +4,7 @@ mod settings;
 use serde::Deserialize;
 use tauri::AppHandle;
 #[cfg(target_os = "android")]
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use wlan_adb_protocol::{Reply, Request};
 
 #[derive(Default, Deserialize)]
@@ -85,36 +85,63 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
 async fn assist_qr_pairing(app: AppHandle) -> Result<Reply, String> {
     #[cfg(target_os = "android")]
     {
-        // Contact the saved PC before waiting for a scan. Each QR code names one service.
-        let prepared = dispatch(app.clone(), Request::PrepareQr)
-            .await
-            .map_err(|error| format!("Could not start QR pairing with the saved PC. {error} Check that the updated Windows companion is running."))?;
-        if !prepared.ok {
-            return Ok(prepared);
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ForegroundSession {
+            session: String,
+            network_handle: Option<u64>,
         }
-        let expected = prepared.qr_service.ok_or(
-            "The PC did not send a QR session. Select Show pairing QR in the Windows companion and try again.",
-        )?;
-        let local: LocalAdb = app
-            .state::<Wifi>()
-            .0
-            .run_mobile_plugin_async(
-                "inspect",
-                serde_json::json!({ "pairing": true, "expectedQrService": expected }),
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        match (local.pairing_service, local.pairing_port) {
-            (Some(service), Some(port)) if service == expected && port != 0 => {
-                dispatch(app, Request::QrPort { service, port }).await
-            }
-            _ => Err("Reached your PC, but Android did not report this QR code’s pairing port on this phone. Check the pairing result on the PC. If it is still waiting, show a fresh QR code and scan it from Wireless debugging in Android Settings.".into()),
-        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let wifi = app.state::<Wifi>();
+            let foreground: ForegroundSession = wifi
+                .0
+                .run_mobile_plugin("beginQrAssistance", ())
+                .map_err(|e| e.to_string())?;
+            let result = pair_while_foreground(&app, foreground.network_handle);
+            let stopped: Result<(), _> = wifi.0.run_mobile_plugin(
+                "endQrAssistance",
+                serde_json::json!({ "session": foreground.session }),
+            );
+            let reply = result?;
+            stopped.map_err(|e| e.to_string())?;
+            Ok(reply)
+        })
+        .await
+        .map_err(|_| "The QR pairing task stopped unexpectedly.".to_string())?
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
         Err("Open Wi-Fi ADB on your Android phone to find its pairing port.".into())
+    }
+}
+
+#[cfg(target_os = "android")]
+fn pair_while_foreground(app: &AppHandle, network: Option<u64>) -> Result<Reply, String> {
+    let pc = settings::load(app)?.ok_or("Set up your PC first.")?;
+    // Keep the same PC and Wi-Fi handle while Android Settings has the foreground activity.
+    let prepared = client::send(&pc, network, &Request::PrepareQr)
+        .map_err(|error| format!("Could not start QR pairing with the saved PC. {error} Check that the updated Windows companion is running."))?;
+    if !prepared.ok {
+        return Ok(prepared);
+    }
+    let expected = prepared.qr_service.ok_or(
+        "The PC did not send a QR session. Select Show pairing QR in the Windows companion and try again.",
+    )?;
+    app.emit("qr-scan-ready", ()).map_err(|e| e.to_string())?;
+    let local: LocalAdb = app
+        .state::<Wifi>()
+        .0
+        .run_mobile_plugin(
+            "inspect",
+            serde_json::json!({ "pairing": true, "expectedQrService": expected }),
+        )
+        .map_err(|e| e.to_string())?;
+    match (local.pairing_service, local.pairing_port) {
+        (Some(service), Some(port)) if service == expected && port != 0 => {
+            client::send(&pc, network, &Request::QrPort { service, port })
+        }
+        _ => Err("Reached your PC, but Android did not report this QR code’s pairing port on this phone. Check the pairing result on the PC. If it is still waiting, show a fresh QR code and scan it from Wireless debugging in Android Settings.".into()),
     }
 }
 

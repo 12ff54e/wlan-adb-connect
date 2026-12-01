@@ -320,6 +320,7 @@ byId("pair-form").addEventListener("submit", (event) => {
 async function assistQrPairing() {
   if (busy || debuggingState === "disabled") return;
   const stopsAtStart = debuggingStops;
+  let stopListening;
   showFeedback("assist", "Preparing QR pairing…");
   setBusy(true);
   try {
@@ -331,12 +332,17 @@ async function assistQrPairing() {
     if (permission !== "granted" && permission !== "unneeded") {
       throw new Error("Allow Nearby devices in Android Settings → Apps → Wi-Fi ADB → Permissions, then try again.");
     }
-    showFeedback("assist", "In Android Settings, open Wireless debugging → Pair device with QR code and scan the QR on your PC.");
+    stopListening = await window.__TAURI__.event.listen("qr-scan-ready", () => {
+      if (debuggingStops === stopsAtStart) {
+        showFeedback("assist", "Ready to scan. In Android Settings, open Wireless debugging → Pair device with QR code and scan the QR on your PC.");
+      }
+    });
     const reply = await invoke("assist_qr_pairing");
     if (debuggingStops === stopsAtStart) showFeedback("assist", reply.message, reply.ok);
   } catch (error) {
     if (debuggingStops === stopsAtStart) showFeedback("assist", errorMessage(error), false);
   } finally {
+    if (stopListening) stopListening();
     setBusy(false);
   }
 }

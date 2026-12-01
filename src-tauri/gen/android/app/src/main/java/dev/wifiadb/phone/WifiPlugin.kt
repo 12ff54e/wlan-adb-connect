@@ -11,8 +11,10 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ResultReceiver
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -34,6 +36,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
+import java.util.UUID
 import kotlin.concurrent.thread
 
 private const val PAIRING = "_adb-tls-pairing._tcp"
@@ -48,6 +51,11 @@ internal class InspectArgs {
     var connecting: Boolean = false
     var previousPort: Int? = null
     var expectedQrService: String? = null
+}
+
+@InvokeArg
+internal class QrSessionArgs {
+    lateinit var session: String
 }
 
 private data class WifiLink(val network: Network?, val addresses: Set<InetAddress>)
@@ -111,6 +119,65 @@ private fun debug(message: String) {
 class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     private val main = Handler(Looper.getMainLooper())
     private var current: Discovery? = null
+    private var qrSession: String? = null
+    private var qrStart: Invoke? = null
+    private var qrLink: WifiLink? = null
+
+    @Command
+    fun beginQrAssistance(invoke: Invoke) {
+        main.post {
+            if (qrSession != null) {
+                invoke.reject("QR pairing is already running on this phone.")
+                return@post
+            }
+            val token = UUID.randomUUID().toString()
+            qrSession = token
+            qrStart = invoke
+            qrLink = wifiLink()
+            val retry = "Android could not keep QR pairing active. Return to Wi-Fi ADB, tap Pair by QR code and wait for the scan instructions."
+            val timeout = Runnable { if (qrSession == token && qrStart != null) endQr(token, retry) }
+            val ready = object : ResultReceiver(main) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    main.removeCallbacks(timeout)
+                    if (qrSession != token) {
+                        QrPairingService.finish(token)
+                    } else if (resultCode != Activity.RESULT_OK) {
+                        endQr(token, retry)
+                    } else {
+                        qrStart = null
+                        invoke.resolve(JSObject()
+                            .put("session", token)
+                            .put("networkHandle", qrLink?.network?.networkHandle ?: JSONObject.NULL))
+                    }
+                }
+            }
+            try {
+                activity.startForegroundService(Intent(activity, QrPairingService::class.java)
+                    .putExtra("session", token).putExtra("ready", ready))
+                main.postDelayed(timeout, 8_000L)
+            } catch (_: RuntimeException) {
+                endQr(token, retry)
+            }
+        }
+    }
+
+    private fun endQr(token: String, reason: String) {
+        if (qrSession != token) return
+        qrSession = null
+        qrLink = null
+        qrStart?.reject(reason)
+        qrStart = null
+        QrPairingService.finish(token)
+    }
+
+    @Command
+    fun endQrAssistance(invoke: Invoke) {
+        val args = invoke.parseArgs(QrSessionArgs::class.java)
+        main.post {
+            endQr(args.session, "QR pairing stopped.")
+            invoke.resolve()
+        }
+    }
 
     @Command
     fun wirelessDebuggingState(invoke: Invoke) {
@@ -203,7 +270,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     fun inspect(invoke: Invoke) {
         val args = invoke.parseArgs(InspectArgs::class.java)
         main.post {
-            val link = wifiLink()
+            val link = if (args.expectedQrService != null) qrLink ?: wifiLink() else wifiLink()
             val types = mutableSetOf<String>()
             if (args.pairing) types.add(PAIRING)
             if (args.connecting) types.add(CONNECT)
@@ -237,6 +304,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onDestroy() {
         current?.finish()
+        qrSession?.let { endQr(it, "QR pairing stopped when Wi-Fi ADB closed.") }
     }
 
     // All mutable discovery state lives on the main looper. NSD itself is asynchronous.
