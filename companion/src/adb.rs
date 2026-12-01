@@ -14,7 +14,7 @@ const CONNECT: &str = "_adb-tls-connect._tcp";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(12);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: usize = 128 * 1024;
-type Run<'a> = dyn Fn(&[&str], Option<&str>) -> Result<String, String> + 'a;
+pub(crate) type Run<'a> = dyn Fn(&[&str], Option<&str>) -> Result<String, String> + 'a;
 
 // Drain both pipes concurrently so even a noisy adb process can exit.
 fn collect(mut pipe: impl Read) -> io::Result<Vec<u8>> {
@@ -49,7 +49,7 @@ fn detail(output: &str) -> String {
         .collect()
 }
 
-fn run_command(
+pub(crate) fn run_command(
     adb: &Path,
     args: &[&str],
     input: Option<&str>,
@@ -193,7 +193,7 @@ pub fn devices(adb: &Path) -> Result<Vec<Device>, String> {
     device_list(&list)
 }
 
-fn services(list: &str) -> impl Iterator<Item = (&str, &str, SocketAddrV4)> {
+pub(crate) fn services(list: &str) -> impl Iterator<Item = (&str, &str, SocketAddrV4)> {
     list.lines().filter_map(|line| {
         let mut fields = line.split_whitespace();
         let name = fields.next()?;
@@ -331,6 +331,24 @@ fn connect(peer: Ipv4Addr, port: Option<u16>, run: &Run) -> Result<SocketAddrV4,
     Ok(endpoint)
 }
 
+pub(crate) fn pair_at(address: SocketAddrV4, password: &str, run: &Run) -> Result<(), String> {
+    let address = address.to_string();
+    let output =
+        run(&["pair", &address], Some(password)).map_err(|e| e.replace(password, "[redacted]"))?;
+    let prefix = format!("Successfully paired to {address}");
+    if output.lines().any(|line| {
+        line.trim()
+            .trim_start_matches("Enter pairing code:")
+            .trim_start()
+            .strip_prefix(&prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    }) {
+        Ok(())
+    } else {
+        Err(format!("ADB could not pair with {address}. Start a fresh pairing session and check the pairing port."))
+    }
+}
+
 fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String> {
     request.validate()?;
     let (prefix, connected) = match request {
@@ -340,20 +358,8 @@ fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String>
             connect_port,
             code,
         } => {
-            let address = endpoint(peer, port, PAIR, run)?.to_string();
-            let output = run(&["pair", &address], Some(&code))
-                .map_err(|e| e.replace(&code, "[redacted]"))?;
-            let prefix = format!("Successfully paired to {address}");
-            if !output.lines().any(|s| {
-                let line = s
-                    .trim()
-                    .trim_start_matches("Enter pairing code:")
-                    .trim_start();
-                line.strip_prefix(&prefix)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-            }) {
-                return Err(format!("ADB could not pair with {address}. Open a fresh pairing code and check the pairing port."));
-            }
+            let address = endpoint(peer, port, PAIR, run)?;
+            pair_at(address, &code, run)?;
             match connect(peer, connect_port, run) {
                 Ok(endpoint) => ("Paired. ", endpoint),
                 Err(reason) => {
