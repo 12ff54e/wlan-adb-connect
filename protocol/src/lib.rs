@@ -6,6 +6,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use snow::{Builder, HandshakeState, TransportState};
 use zeroize::Zeroize;
 
+mod enrollment;
+pub use enrollment::{enroll, serve_enrollment, ENROLL_MARKER};
+
 pub const DEFAULT_PORT: u16 = 47831;
 const NOISE_PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
 const PROLOGUE: &[u8] = b"wlan-adb-connect/v1";
@@ -119,11 +122,12 @@ fn handshake(
     stream: &mut TcpStream,
     secret: &Secret,
     initiator: bool,
+    prologue: &[u8],
 ) -> Result<TransportState, String> {
     let params = NOISE_PATTERN
         .parse()
         .map_err(|e: snow::Error| e.to_string())?;
-    let builder = Builder::new(params).prologue(PROLOGUE).psk(0, &secret.0);
+    let builder = Builder::new(params).prologue(prologue).psk(0, &secret.0);
     let mut state: HandshakeState = if initiator {
         builder.build_initiator()
     } else {
@@ -192,7 +196,7 @@ pub fn exchange(
     request: &Request,
 ) -> Result<Reply, String> {
     request.validate()?;
-    let mut state = handshake(stream, secret, true)?;
+    let mut state = handshake(stream, secret, true, PROLOGUE)?;
     send(stream, &mut state, request)?;
     receive(stream, &mut state)
 }
@@ -203,7 +207,7 @@ pub fn serve(
     secret: &Secret,
     handle: impl FnOnce(Request) -> Reply,
 ) -> Result<(), String> {
-    let mut state = handshake(stream, secret, false)?;
+    let mut state = handshake(stream, secret, false, PROLOGUE)?;
     let request: Request = receive(stream, &mut state)?;
     let reply = match request.validate() {
         Ok(()) => handle(request),
@@ -223,7 +227,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    fn tcp_pair() -> (TcpStream, TcpStream) {
+    pub(super) fn tcp_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
@@ -306,7 +310,7 @@ mod tests {
             let worker = thread::spawn(move || {
                 serve(&mut server, &server_key, |_| panic!("handler invoked"))
             });
-            let mut state = handshake(&mut client, &key, true).unwrap();
+            let mut state = handshake(&mut client, &key, true, PROLOGUE).unwrap();
             send(&mut client, &mut state, &request).unwrap();
             let reply: Reply = receive(&mut client, &mut state).unwrap();
             assert!(!reply.ok);
