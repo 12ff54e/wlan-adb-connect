@@ -16,7 +16,7 @@ body { margin: 0; }
 button, input, summary { font: inherit; }
 button, summary { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button { color: inherit; }
-button:disabled { opacity: .58; cursor: wait; }
+button:disabled { opacity: .58; cursor: default; }
 :where(button, input, summary):focus-visible { outline: 3px solid #e4f9ac; outline-offset: 4px; }
 h1:focus { outline: none; }
 .app {
@@ -99,6 +99,9 @@ h1 { margin: 0 0 20px; font-size: clamp(1.8rem, 7.6vw, 2.35rem); font-weight: 62
 .action:active:enabled { background: #aedd98; }
 .feedback { margin: 14px 0 0; padding: 12px 14px; border: 1px solid #5b7256; background: #24332b; color: #e1f3d9; border-radius: 10px; font-size: .93rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .feedback.error { background: #352a29; border-color: #855e56; color: #ffdad0; }
+.warning { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #80683c; border-radius: 10px; background: #322d21; color: #ffe4ae; line-height: 1.4; }
+.warning p { margin: 4px 0 0; font-size: .9rem; }
+.warning button { min-height: 44px; margin-top: 8px; padding: 6px 12px; border: 1px solid #927a4d; border-radius: 8px; color: inherit; background: transparent; font-weight: 550; }
 .options { margin-top: 16px; border: 1px solid var(--border); background: #192226; border-radius: 14px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 54px; width: 100%; padding: 12px 16px; border: 0; border-radius: 14px; background: transparent; text-align: left; font-size: .96rem; }
 .row:hover { background: #222d30; }

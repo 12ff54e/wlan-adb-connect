@@ -15,6 +15,11 @@ let view = "home";
 let busy = false;
 let permissionCheck = 0;
 let requestingPermission = false;
+let debuggingState = "unknown";
+let debuggingRead = null;
+let debuggingTimer;
+let debuggingStops = 0;
+let openingDeveloperOptions = false;
 
 function invoke(command, args) {
   if (!window.__TAURI__?.core?.invoke) {
@@ -73,6 +78,61 @@ byId("allow-discovery").addEventListener("click", async () => {
 });
 document.addEventListener("visibilitychange", checkDiscoveryPermission);
 
+function updateAdbControls() {
+  const off = debuggingState === "disabled";
+  byId("debugging-off").hidden = !off;
+  primary.disabled = busy || (pc.configured && off);
+  byId("open-pair").disabled = busy || off;
+  byId("pair-submit").disabled = busy || off;
+  byId("open-developer-options").disabled = openingDeveloperOptions;
+}
+
+byId("open-developer-options").addEventListener("click", async () => {
+  if (openingDeveloperOptions) return;
+  openingDeveloperOptions = true;
+  byId("open-developer-options").disabled = true;
+  byId("developer-options-error").hidden = true;
+  try {
+    await invoke("open_developer_options");
+  } catch {
+    byId("developer-options-error").hidden = false;
+  } finally {
+    openingDeveloperOptions = false;
+    updateAdbControls();
+  }
+});
+
+function checkDebuggingState() {
+  if (debuggingRead) return debuggingRead;
+  debuggingRead = Promise.resolve()
+    .then(() => invoke("get_wireless_debugging_state"))
+    .catch(() => "unknown")
+    .then((state) => {
+      if (state === "disabled" && debuggingState !== state) {
+        ++debuggingStops;
+        byId("developer-options-error").hidden = true;
+        showFeedback("home");
+        showFeedback("pair");
+        pairingCode.value = "";
+      }
+      debuggingState = state;
+      updateAdbControls();
+    })
+    .finally(() => { debuggingRead = null; });
+  return debuggingRead;
+}
+
+function watchDebuggingState() {
+  clearInterval(debuggingTimer);
+  if (document.hidden) return;
+  checkDebuggingState();
+  // Settings can change alongside the app in split screen without a focus event.
+  debuggingTimer = setInterval(checkDebuggingState, 2000);
+}
+
+document.addEventListener("visibilitychange", watchDebuggingState);
+window.addEventListener("focus", watchDebuggingState);
+
 function renderPc() {
   byId("pc-name").textContent = pc.configured ? pc.host : "No PC saved";
   byId("pc-detail").textContent = pc.configured
@@ -81,6 +141,7 @@ function renderPc() {
   primary.textContent = pc.configured ? "Connect" : "Set up PC";
   byId("open-settings").hidden = view !== "home" || !pc.configured;
   byId("connection-options").hidden = !pc.configured;
+  updateAdbControls();
 }
 
 function refreshKeyHint() {
@@ -138,6 +199,7 @@ function setBusy(value, button, label) {
   for (const control of document.querySelectorAll("button, input")) {
     control.disabled = value;
   }
+  updateAdbControls();
   if (button) {
     if (value) {
       button.dataset.restingLabel = button.textContent;
@@ -168,17 +230,20 @@ function updatePortState() {
 }
 
 async function runAdb(pair) {
-  if (busy) return;
+  if (busy || debuggingState === "disabled") return;
   const port = portValue(pair ? pairingPort : connectPort);
   if (port === undefined) return;
   const connectAfterPair = pair ? portValue(pairingConnectPort) : null;
   if (connectAfterPair === undefined) return;
-  const button = pair ? byId("pair-form").querySelector("button") : primary;
+  const button = pair ? byId("pair-submit") : primary;
   const code = pairingCode.value;
   showFeedback(view);
   setBusy(true, button, pair ? "Pairing…" : "Connecting…");
   let reply;
+  const stopsAtStart = debuggingStops;
   try {
+    await checkDebuggingState();
+    if (debuggingStops !== stopsAtStart) return;
     reply = pair
       ? await invoke("pair_phone", { port, code, connectPort: connectAfterPair })
       : await invoke("connect_phone", { port });
@@ -187,6 +252,7 @@ async function runAdb(pair) {
   } finally {
     setBusy(false, button);
   }
+  if (debuggingStops !== stopsAtStart) return;
   if (pair && reply.ok && view === "pair") goHome();
   showFeedback(view, reply.message, reply.ok);
 }
@@ -253,3 +319,4 @@ async function loadPc() {
 }
 loadPc();
 checkDiscoveryPermission();
+watchDebuggingState();

@@ -16,6 +16,14 @@
       <button type="button" class="text-button" id="open-settings" hidden>PC settings</button>
     </header>
     <main>
+      <div id="debugging-off" class="warning" hidden>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <strong>Wireless debugging is off</strong>
+          <p>In Android Settings, open Developer options and turn on Wireless debugging.</p>
+        </div>
+        <button type="button" id="open-developer-options">Open developer options</button>
+        <p id="developer-options-error" role="alert" hidden>Couldn't open Developer options. Open Android Settings and follow the steps above.</p>
+      </div>
       <section id="home" aria-labelledby="home-title">
         <h1 id="home-title" tabindex="-1">Wireless debugging</h1>
         <div class="pc-card">
@@ -81,7 +89,7 @@
             </div>
           </details>
           <div id="pair-feedback" class="feedback" role="status" hidden></div>
-          <button type="submit" class="action">Pair phone</button>
+          <button type="submit" class="action" id="pair-submit">Pair phone</button>
         </form>
       </section>
     </main>

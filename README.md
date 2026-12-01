@@ -9,6 +9,8 @@ Connect a Windows PC to your Android 11+ phone with one tap. The phone finds its
 3. Enable **Developer options → Wireless debugging** on the phone. If Android already lists this PC under **Paired devices**, tap **Connect** in Wi-Fi ADB.
 4. For a new pairing, put Wi-Fi ADB and Android Settings in split screen first. In Settings, open **Wireless debugging → Pair device with pairing code** and keep the dialog open. In Wi-Fi ADB, tap **Pair this phone**, enter the six digits and tap **Pair phone**. The PC pairs and then tries to connect. [Android wireless debugging](https://developer.android.com/tools/adb#wireless)
 
+If Wireless debugging is off, the app shows a notice with an **Open developer options** button. Turn the switch on and return to Wi-Fi ADB. **Connect** and **Pair this phone** become available automatically.
+
 Next time, leave Wireless debugging enabled and tap **Connect**. A success message includes the endpoint verified by the PC's ADB server. You can then close the phone app and use your normal ADB tools. After restarting Windows, launch the companion again.
 
 ## How the ports work
