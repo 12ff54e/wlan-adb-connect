@@ -1,0 +1,6 @@
+{
+  "identifier": "companion-window",
+  "description": "Allow the bundled companion window to use local IPC.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

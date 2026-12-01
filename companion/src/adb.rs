@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -62,7 +63,14 @@ fn run_command(
     if Instant::now() >= deadline {
         return Err(timed_out());
     }
-    let mut child = Command::new(adb)
+    let mut command = Command::new(adb);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A GUI parent would otherwise open a console for each ADB status check.
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = command
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -135,6 +143,54 @@ pub fn start_server(adb: &Path) -> Result<(), String> {
         Instant::now() + COMMAND_TIMEOUT,
     )
     .map(|_| ())
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq, Debug)]
+pub struct Device {
+    pub serial: String,
+    pub model: String,
+    pub state: String,
+}
+
+fn device_list(output: &str) -> Result<Vec<Device>, String> {
+    let mut lines = output
+        .lines()
+        .skip_while(|line| line.trim() != "List of devices attached");
+    lines
+        .next()
+        .ok_or("ADB returned an unrecognized device list.")?;
+    let mut devices = Vec::new();
+    for line in lines {
+        let mut fields = line.split_whitespace();
+        let (Some(serial), Some(state)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let model = fields
+            .find_map(|field| field.strip_prefix("model:"))
+            .unwrap_or("");
+        devices.push(Device {
+            serial: serial.into(),
+            state: if state == "no" && line.contains("no permissions") {
+                "no permissions"
+            } else {
+                state
+            }
+            .into(),
+            model: model.replace('_', " "),
+        });
+    }
+    devices.sort_by(|a, b| a.serial.cmp(&b.serial));
+    Ok(devices)
+}
+
+pub fn devices(adb: &Path) -> Result<Vec<Device>, String> {
+    let list = run_command(
+        adb,
+        &["devices", "-l"],
+        None,
+        Instant::now() + COMMAND_TIMEOUT,
+    )?;
+    device_list(&list)
 }
 
 fn services(list: &str) -> impl Iterator<Item = (&str, &str, SocketAddrV4)> {
@@ -333,6 +389,19 @@ pub fn handle(adb: &Path, peer: Ipv4Addr, request: Request) -> Reply {
 mod tests {
     use super::*;
     const PEER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
+
+    #[test]
+    fn live_device_list_keeps_offline_and_unauthorized_devices() {
+        let list = device_list("List of devices attached\r\nphone\tdevice product:foo model:Test_Phone transport_id:2\nother offline\nusb unauthorized\n\n").unwrap();
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].state, "offline");
+        assert_eq!(list[1].model, "Test Phone");
+        assert_eq!(list[2].state, "unauthorized");
+        assert!(device_list("List of devices attached\n\n")
+            .unwrap()
+            .is_empty());
+        assert!(device_list("could not connect to daemon").is_err());
+    }
     const LIST: &str = "List of discovered mdns services\n\
         local-a  _adb-tls-pairing._tcp  192.168.1.10:30001\n\
         local-b  _adb-tls-connect._tcp. 192.168.1.10:30002\n\

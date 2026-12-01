@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Wi-Fi ADB Companion</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h1>Wi-Fi ADB <span>Companion</span></h1>
+      <button id="hide" type="button" title="Keep the companion running in the notification area">Hide to tray</button>
+    </header>
+    <section class="listener">
+      <div class="section-head">
+        <h2>PC listener</h2>
+        <span id="listener-status" class="status">Starting…</span>
+      </div>
+      <p id="listener-message" class="secondary" role="status"></p>
+      <ul id="addresses" class="addresses" aria-label="PC addresses"></ul>
+    </section>
+    <section class="enrollment">
+      <div>
+        <h2>Phone setup code</h2>
+        <p class="secondary">Enter this code in Wi-Fi ADB on your phone.</p>
+      </div>
+      <div class="code-row">
+        <output id="code" aria-label="Current setup code">—</output>
+        <button type="button" class="primary" id="copy" disabled>Copy code</button>
+      </div>
+      <div class="expiry"><span id="expiry-text">Waiting for the listener…</span><span id="copy-result" role="status"></span></div>
+    </section>
+    <section class="devices">
+      <div class="section-head"><h2>ADB devices</h2><span id="device-count" class="count"></span></div>
+      <p id="device-message" class="secondary">Checking ADB…</p>
+      <ul id="device-list" aria-label="ADB devices"></ul>
+    </section>
+    <p id="activity" class="secondary activity" hidden></p>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+</body>
+</html>
