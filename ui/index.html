@@ -57,15 +57,16 @@
       <section id="settings" aria-labelledby="settings-title" hidden>
         <button class="back" type="button" data-back><span aria-hidden="true">←</span> Back</button>
         <h1 id="settings-title" tabindex="-1">PC settings</h1>
-        <p class="intro">Use the address, port, and key shown by the companion on your PC.</p>
+        <p class="intro">Enter the address and setup code shown in the Windows companion.</p>
         <form id="settings-form">
           <label for="host">PC IPv4 address</label>
           <input id="host" name="host" type="text" inputmode="decimal" placeholder="192.168.1.20" required maxlength="15" autocapitalize="none" autocomplete="off" spellcheck="false">
           <label for="pc-port">Companion port</label>
           <input id="pc-port" name="port" type="text" inputmode="numeric" pattern="[0-9]{1,5}" required maxlength="5" autocomplete="off" value="47831">
-          <label for="key">Companion key</label>
-          <input id="key" name="key" type="password" minlength="43" maxlength="43" pattern="[A-Za-z0-9_\-]{43}" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
+          <label for="key" id="key-label">PC setup code</label>
+          <input id="key" name="key" type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="[0-9]{6}" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
           <p id="key-hint" class="field-hint"></p>
+          <button id="key-mode" class="text-button" type="button">Use a legacy key</button>
           <div id="settings-feedback" class="feedback" role="status" hidden></div>
           <button class="action" type="submit">Save PC</button>
         </form>
@@ -75,7 +76,7 @@
         <h1 id="pair-title" tabindex="-1">Pair this phone</h1>
         <p class="intro">Open this app and Android Settings in split screen. In Wireless debugging, tap “Pair device with pairing code” and leave the dialog open.</p>
         <form id="pair-form">
-          <label for="code">Six-digit pairing code</label>
+          <label for="code">Android pairing code</label>
           <input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="off" placeholder="••••••">
           <details class="compact-details">
             <summary>Enter ports manually</summary>

@@ -1,7 +1,7 @@
 use crate::settings::Pc;
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
-use wlan_adb_protocol::{exchange, Reply, Request, Secret};
+use wlan_adb_protocol::{enroll, exchange, Reply, Request, Secret};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -33,17 +33,35 @@ fn connect(address: SocketAddr, _network: Option<u64>) -> std::io::Result<TcpStr
     TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
 }
 
-pub fn send(pc: &Pc, network: Option<u64>, request: &Request) -> Result<Reply, String> {
-    let secret = Secret::parse(&pc.secret)?;
-    let address = SocketAddr::from((pc.host, pc.port));
-    let mut stream = connect(address, network).map_err(|e| format!(
+fn companion_stream(
+    address: SocketAddr,
+    network: Option<u64>,
+    response_timeout: Duration,
+) -> Result<TcpStream, String> {
+    let stream = connect(address, network).map_err(|e| format!(
         "Cannot reach the PC at {address} ({e}). Check the companion, Windows firewall and your VPN’s LAN access."
     ))?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(40)))
+        .set_read_timeout(Some(response_timeout))
         .map_err(|e| e.to_string())?;
     stream
         .set_write_timeout(Some(Duration::from_secs(5)))
         .map_err(|e| e.to_string())?;
+    Ok(stream)
+}
+
+pub fn enroll_phone(
+    address: SocketAddr,
+    network: Option<u64>,
+    code: &str,
+) -> Result<Secret, String> {
+    let mut stream = companion_stream(address, network, Duration::from_secs(8))?;
+    enroll(&mut stream, code)
+}
+
+pub fn send(pc: &Pc, network: Option<u64>, request: &Request) -> Result<Reply, String> {
+    let secret = Secret::parse(&pc.secret)?;
+    let address = SocketAddr::from((pc.host, pc.port));
+    let mut stream = companion_stream(address, network, Duration::from_secs(40))?;
     exchange(&mut stream, &secret, request)
 }

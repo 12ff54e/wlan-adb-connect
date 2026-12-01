@@ -15,6 +15,7 @@ let view = "home";
 let busy = false;
 let permissionCheck = 0;
 let requestingPermission = false;
+let legacyKey = false;
 let debuggingState = "unknown";
 let debuggingRead = null;
 let debuggingTimer;
@@ -149,9 +150,26 @@ function refreshKeyHint() {
     && Number(companionPort.value) === pc.port;
   keyInput.required = !samePc;
   byId("key-hint").textContent = samePc
-    ? "Leave blank to keep the saved key."
-    : "Paste the 43-character key from your PC.";
+    ? "Leave blank to keep this PC linked."
+    : legacyKey ? "Paste the 43-character companion key."
+                : "The six-digit code changes every minute.";
 }
+
+function setKeyMode(legacy) {
+  legacyKey = legacy;
+  keyInput.value = "";
+  keyInput.minLength = keyInput.maxLength = legacy ? 43 : 6;
+  keyInput.pattern = legacy ? "[A-Za-z0-9_\\-]{43}" : "[0-9]{6}";
+  keyInput.inputMode = legacy ? "text" : "numeric";
+  byId("key-label").textContent = legacy ? "Legacy companion key" : "PC setup code";
+  byId("key-mode").textContent = legacy ? "Use a six-digit setup code" : "Use a legacy key";
+  refreshKeyHint();
+}
+
+byId("key-mode").addEventListener("click", () => {
+  setKeyMode(!legacyKey);
+  keyInput.focus();
+});
 
 function showView(next, focusTitle = true) {
   if (next === "pair" && !pc.configured) next = "home";
@@ -171,7 +189,7 @@ function showView(next, focusTitle = true) {
   if (next === "settings") {
     hostInput.value = pc.host;
     companionPort.value = pc.port || DEFAULT_PORT;
-    refreshKeyHint();
+    setKeyMode(false);
     showFeedback(next);
   } else if (next === "pair") {
     showFeedback(next);
@@ -263,11 +281,17 @@ byId("settings-form").addEventListener("submit", async (event) => {
   const host = hostInput.value.trim();
   const port = portValue(companionPort);
   if (!port) return;
-  const button = event.currentTarget.querySelector("button");
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const secret = keyInput.value.trim();
+  const enrolling = !legacyKey && Boolean(secret);
   showFeedback("settings");
-  setBusy(true, button, "Saving…");
+  setBusy(true, button, enrolling ? "Linking to PC…" : "Saving…");
   try {
-    await invoke("save_pc", { host, port, secret: keyInput.value.trim() });
+    if (enrolling && await invoke("get_discovery_permission") === "prompt") {
+      const state = await invoke("request_discovery_permission");
+      renderDiscoveryPermission(state);
+    }
+    await invoke("save_pc", { host, port, secret });
     if (pc.host !== host || pc.port !== port) {
       connectPort.value = "";
       updatePortState();

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{ErrorKind, Write},
-    net::Ipv4Addr,
+    net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
 };
 use tauri::{AppHandle, Manager};
@@ -70,7 +70,12 @@ pub fn get_pc(app: AppHandle) -> Result<PcView, String> {
 }
 
 #[tauri::command]
-pub fn save_pc(app: AppHandle, host: String, port: u16, secret: String) -> Result<(), String> {
+pub async fn save_pc(
+    app: AppHandle,
+    host: String,
+    port: u16,
+    secret: String,
+) -> Result<(), String> {
     let host: Ipv4Addr = host
         .trim()
         .parse()
@@ -78,15 +83,25 @@ pub fn save_pc(app: AppHandle, host: String, port: u16, secret: String) -> Resul
     if host.is_unspecified() || host.is_broadcast() || host.is_multicast() || port == 0 {
         return Err("Enter a unicast PC address and a port from 1 to 65535.".into());
     }
-    let secret = if secret.trim().is_empty() {
-        load(&app)?
-            .filter(|pc| (pc.host, pc.port) == (host, port))
-            .ok_or("Enter the companion key for this PC.")?
-            .secret
-    } else {
-        Secret::parse(secret.trim())?.encode()
-    };
-    save_json(file(&app)?, &Pc { host, port, secret })
+    tauri::async_runtime::spawn_blocking(move || {
+        let input = secret.trim();
+        let secret = if input.is_empty() {
+            load(&app)?
+                .filter(|pc| (pc.host, pc.port) == (host, port))
+                .ok_or("Enter the setup code from the Windows companion.")?
+                .secret
+        } else if input.len() == 6 && input.bytes().all(|b| b.is_ascii_digit()) {
+            let network = crate::inspect(&app, false, false, None).network_handle;
+            crate::client::enroll_phone(SocketAddr::from((host, port)), network, input)?.encode()
+        } else {
+            Secret::parse(input)
+                .map_err(|_| "Enter the six-digit PC setup code or a valid legacy key.")?
+                .encode()
+        };
+        save_json(file(&app)?, &Pc { host, port, secret })
+    })
+    .await
+    .map_err(|_| "The PC setup task stopped unexpectedly.".to_string())?
 }
 
 fn save_json(path: PathBuf, data: &impl Serialize) -> Result<(), String> {

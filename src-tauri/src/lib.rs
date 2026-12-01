@@ -51,7 +51,7 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
         return Err("Wireless debugging is off. Turn it on in Developer options.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let pc = settings::load(&app)?.ok_or("Save your PC address and key first.")?;
+        let pc = settings::load(&app)?.ok_or("Set up your PC first.")?;
         let previous = settings::last_port(&app);
         let local = match &mut request {
             Request::Connect { port } => {
