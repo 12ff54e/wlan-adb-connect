@@ -3,6 +3,7 @@ mod key;
 
 use std::env;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -113,19 +114,22 @@ fn port_source(port: Option<u16>) -> String {
 }
 
 fn log_request(peer: Ipv4Addr, request: &Request) {
-    match request {
-        Request::Connect { port } => println!(
+    let mut output = io::stdout().lock();
+    let _ = match request {
+        Request::Connect { port } => writeln!(
+            output,
             "Connect from {peer}. Connection port: {}.",
             port_source(*port)
         ),
         Request::Pair {
             port, connect_port, ..
-        } => println!(
+        } => writeln!(
+            output,
             "Pair from {peer}. Pairing port: {}. Connection port: {}.",
             port_source(*port),
             port_source(*connect_port)
         ),
-    }
+    };
 }
 
 fn run() -> Result<(), String> {
@@ -177,7 +181,7 @@ fn run() -> Result<(), String> {
             let _ = serve(&mut stream, &secret, |request| {
                 log_request(*peer.ip(), &request);
                 let reply = adb::handle(&adb, *peer.ip(), request);
-                println!("{} {}", peer.ip(), reply.message);
+                let _ = writeln!(io::stdout().lock(), "{} {}", peer.ip(), reply.message);
                 reply
             });
         }));

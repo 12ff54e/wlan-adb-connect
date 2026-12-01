@@ -19,20 +19,25 @@ struct LocalAdb {
 struct Wifi(tauri::plugin::PluginHandle<tauri::Wry>);
 
 #[cfg(target_os = "android")]
-fn inspect(app: &AppHandle, pairing: bool, connecting: bool) -> LocalAdb {
+fn inspect(
+    app: &AppHandle,
+    pairing: bool,
+    connecting: bool,
+    previous_port: Option<u16>,
+) -> LocalAdb {
     app.state::<Wifi>()
         .0
         .run_mobile_plugin(
             "inspect",
             serde_json::json!({
-                "pairing": pairing, "connecting": connecting
+                "pairing": pairing, "connecting": connecting, "previousPort": previous_port
             }),
         )
         .unwrap_or_default()
 }
 
 #[cfg(not(target_os = "android"))]
-fn inspect(_: &AppHandle, _: bool, _: bool) -> LocalAdb {
+fn inspect(_: &AppHandle, _: bool, _: bool, _: Option<u16>) -> LocalAdb {
     LocalAdb::default()
 }
 
@@ -40,22 +45,27 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
     request.validate()?;
     tauri::async_runtime::spawn_blocking(move || {
         let pc = settings::load(&app)?.ok_or("Save your PC address and key first.")?;
+        let previous = settings::last_port(&app);
         let local = match &mut request {
             Request::Connect { port } => {
-                let local = inspect(&app, false, port.is_none());
+                let local = inspect(&app, false, port.is_none(), previous);
                 *port = port.or(local.connect_port);
                 local
             }
             Request::Pair {
                 port, connect_port, ..
             } => {
-                let local = inspect(&app, port.is_none(), connect_port.is_none());
+                let local = inspect(&app, port.is_none(), connect_port.is_none(), previous);
                 *port = port.or(local.pairing_port);
                 *connect_port = connect_port.or(local.connect_port);
                 local
             }
         };
-        client::send(&pc, local.network_handle, &request)
+        let reply = client::send(&pc, local.network_handle, &request)?;
+        if let Some(port) = reply.connected_port.filter(|p| reply.ok && *p != 0) {
+            settings::remember_port(&app, port);
+        }
+        Ok(reply)
     })
     .await
     .map_err(|_| "The connection task stopped unexpectedly.".to_string())?

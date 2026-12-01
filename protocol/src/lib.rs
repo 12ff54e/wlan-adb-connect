@@ -89,6 +89,8 @@ impl Request {
 pub struct Reply {
     pub ok: bool,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected_port: Option<u16>,
 }
 
 fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
@@ -205,7 +207,11 @@ pub fn serve(
     let request: Request = receive(stream, &mut state)?;
     let reply = match request.validate() {
         Ok(()) => handle(request),
-        Err(message) => Reply { ok: false, message },
+        Err(message) => Reply {
+            ok: false,
+            message,
+            connected_port: None,
+        },
     };
     send(stream, &mut state, &reply)
 }
@@ -254,11 +260,13 @@ mod tests {
                     Reply {
                         ok: true,
                         message: "Connected.".to_owned(),
+                        connected_port: Some(37777),
                     }
                 })
             });
             let reply = exchange(&mut client, &client_key, &request).unwrap();
             assert!(reply.ok);
+            assert_eq!(reply.connected_port, Some(37777));
             assert_eq!(reply.message, "Connected.");
             worker.join().unwrap().unwrap();
         }

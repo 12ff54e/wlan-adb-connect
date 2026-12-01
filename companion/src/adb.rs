@@ -162,9 +162,6 @@ fn endpoint(
     run: &Run,
 ) -> Result<SocketAddrV4, String> {
     if let Some(port) = port {
-        if port == 0 {
-            return Err("A port must be between 1 and 65535.".into());
-        }
         return Ok(SocketAddrV4::new(peer, port));
     }
     let hint = if kind == PAIR {
@@ -194,39 +191,73 @@ fn endpoint(
     ))
 }
 
-fn already_online(endpoint: SocketAddrV4, run: &Run) -> bool {
-    let Ok(devices) = run(&["devices"], None) else {
-        return false;
-    };
-    let online: BTreeSet<_> = devices
+fn online_serials(devices: &str) -> BTreeSet<&str> {
+    devices
         .lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let serial = fields.next()?.trim_end_matches('.');
             (fields.next()? == "device").then_some(serial)
         })
-        .collect();
+        .collect()
+}
+
+fn unique_online_endpoint(peer: Ipv4Addr, online: &BTreeSet<&str>) -> Option<SocketAddrV4> {
+    let mut matches = online
+        .iter()
+        .filter_map(|serial| serial.parse::<SocketAddrV4>().ok())
+        .filter(|endpoint| *endpoint.ip() == peer && endpoint.port() != 0);
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
+fn online_serial(endpoint: SocketAddrV4, online: &BTreeSet<&str>, run: &Run) -> Option<String> {
     if online.contains(endpoint.to_string().as_str()) {
-        return true;
+        return Some(endpoint.to_string());
     }
     // ADB often auto-connects right after pairing and lists a service name as
     // the serial. Match its endpoint before opening a second device transport.
     if !online.iter().any(|s| s.ends_with(CONNECT)) {
-        return false;
+        return None;
     }
-    let Ok(list) = run(&["mdns", "services"], None) else {
-        return false;
-    };
-    let found = services(&list).any(|(name, kind, addr)| {
-        addr == endpoint && kind == CONNECT && online.contains(format!("{name}.{kind}").as_str())
+    let list = run(&["mdns", "services"], None).ok()?;
+    let found = services(&list).find_map(|(name, kind, addr)| {
+        if addr != endpoint || kind != CONNECT {
+            return None;
+        }
+        let serial = format!("{name}.{kind}");
+        online.contains(serial.as_str()).then_some(serial)
     });
     found
 }
 
-fn connect(peer: Ipv4Addr, port: Option<u16>, run: &Run) -> Result<String, String> {
+fn verify_online(serial: &str, run: &Run) -> Result<(), String> {
+    let state = run(&["-s", serial, "get-state"], None)?;
+    if state.trim() == "device" {
+        Ok(())
+    } else {
+        Err(format!(
+            "ADB reports {serial} is {}. Check pairing and tap Connect again.",
+            detail(&state)
+        ))
+    }
+}
+
+fn connect(peer: Ipv4Addr, port: Option<u16>, run: &Run) -> Result<SocketAddrV4, String> {
+    let devices = run(&["devices"], None).unwrap_or_default();
+    let online = online_serials(&devices);
+    if port.is_none() {
+        if let Some(existing) = unique_online_endpoint(peer, &online) {
+            if verify_online(&existing.to_string(), run).is_ok() {
+                return Ok(existing);
+            }
+        }
+    }
     let endpoint = endpoint(peer, port, CONNECT, run)?;
-    if already_online(endpoint, run) {
-        return Ok(format!("Connected to {endpoint}."));
+    if let Some(serial) = online_serial(endpoint, &online, run) {
+        if verify_online(&serial, run).is_ok() {
+            return Ok(endpoint);
+        }
     }
     let address = endpoint.to_string();
     let result = run(&["connect", &address], None)?;
@@ -240,27 +271,19 @@ fn connect(peer: Ipv4Addr, port: Option<u16>, run: &Run) -> Result<String, Strin
         return Err(format!("ADB could not connect to {address}. {} Check the connection port, pairing and VPN LAN access.", detail(&result)));
     }
     // Some adb versions exit successfully even when a device fails authentication.
-    let state = run(&["-s", &address, "get-state"], None)?;
-    if state.trim() != "device" {
-        return Err(format!(
-            "ADB reports {address} is {}. Check pairing and tap Connect again.",
-            detail(&state)
-        ));
-    }
-    Ok(format!("Connected to {address}."))
+    verify_online(&address, run)?;
+    Ok(endpoint)
 }
 
-fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<String, String> {
-    match request {
-        Request::Connect { port } => connect(peer, port, run),
+fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String> {
+    request.validate()?;
+    let (prefix, connected) = match request {
+        Request::Connect { port } => ("", connect(peer, port, run)?),
         Request::Pair {
             port,
             connect_port,
             code,
         } => {
-            if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-                return Err("Enter the six digits shown in Android's pairing dialog.".into());
-            }
             let address = endpoint(peer, port, PAIR, run)?.to_string();
             let output = run(&["pair", &address], Some(&code))
                 .map_err(|e| e.replace(&code, "[redacted]"))?;
@@ -276,22 +299,34 @@ fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<String, String
                 return Err(format!("ADB could not pair with {address}. Open a fresh pairing code and check the pairing port."));
             }
             match connect(peer, connect_port, run) {
-                Ok(message) => Ok(format!("Paired. {message}")),
-                Err(reason) => Ok(format!(
-                    "Paired. Connection still pending. {reason} Tap Connect to retry."
-                )),
+                Ok(endpoint) => ("Paired. ", endpoint),
+                Err(reason) => {
+                    return Ok(Reply {
+                        ok: true,
+                        message: format!(
+                            "Paired. Connection still pending. {reason} Tap Connect to retry."
+                        ),
+                        connected_port: None,
+                    })
+                }
             }
         }
-    }
+    };
+    Ok(Reply {
+        ok: true,
+        message: format!("{prefix}Connected to {connected}."),
+        connected_port: Some(connected.port()),
+    })
 }
 
 pub fn handle(adb: &Path, peer: Ipv4Addr, request: Request) -> Reply {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let run = |args: &[&str], input: Option<&str>| run_command(adb, args, input, deadline);
-    match perform(peer, request, &run) {
-        Ok(message) => Reply { ok: true, message },
-        Err(message) => Reply { ok: false, message },
-    }
+    perform(peer, request, &run).unwrap_or_else(|message| Reply {
+        ok: false,
+        message,
+        connected_port: None,
+    })
 }
 
 #[cfg(test)]
@@ -337,10 +372,9 @@ mod tests {
             connect_port: Some(30002),
             code: "012345".into(),
         };
-        assert_eq!(
-            perform(PEER, request, &run).unwrap(),
-            "Paired. Connected to 192.168.1.10:30002."
-        );
+        let reply = perform(PEER, request, &run).unwrap();
+        assert_eq!(reply.message, "Paired. Connected to 192.168.1.10:30002.");
+        assert_eq!(reply.connected_port, Some(30002));
     }
 
     #[test]
@@ -359,9 +393,11 @@ mod tests {
             connect_port: None,
             code: "123456".into(),
         };
-        assert!(perform(PEER, request, &run)
-            .unwrap()
+        let reply = perform(PEER, request, &run).unwrap();
+        assert!(reply
+            .message
             .starts_with("Paired. Connection still pending."));
+        assert_eq!(reply.connected_port, None);
     }
 
     #[test]
@@ -374,6 +410,13 @@ mod tests {
         };
         assert!(perform(PEER, request, &run).is_err());
         assert!(perform(PEER, Request::Connect { port: Some(0) }, &run).is_err());
+        let rejected = handle(
+            Path::new("unused"),
+            PEER,
+            Request::Connect { port: Some(0) },
+        );
+        assert!(!rejected.ok);
+        assert_eq!(rejected.connected_port, None);
     }
 
     #[test]
@@ -381,10 +424,64 @@ mod tests {
         let run = |args: &[&str], _: Option<&str>| match args {
             ["devices"] => Ok("local-b._adb-tls-connect._tcp\tdevice\nusb\tdevice".into()),
             ["mdns", "services"] => Ok(LIST.into()),
+            ["-s", "local-b._adb-tls-connect._tcp", "get-state"] => Ok("device\n".into()),
             _ => panic!("unexpected adb command"),
         };
-        assert!(already_online(SocketAddrV4::new(PEER, 30002), &run));
-        assert!(!already_online(SocketAddrV4::new(PEER, 30003), &run));
-        assert!(perform(PEER, Request::Connect { port: Some(30002) }, &run).is_ok());
+        let devices: String = run(&["devices"], None).unwrap();
+        let online = online_serials(&devices);
+        assert!(online_serial(SocketAddrV4::new(PEER, 30002), &online, &run).is_some());
+        assert!(online_serial(SocketAddrV4::new(PEER, 30003), &online, &run).is_none());
+        let reply = perform(PEER, Request::Connect { port: Some(30002) }, &run).unwrap();
+        assert_eq!(reply.connected_port, Some(30002));
+    }
+
+    #[test]
+    fn confirms_the_only_online_transport_for_the_requesting_peer_without_mdns() {
+        let listing = "192.168.1.10:44301 device\n192.168.1.10:44000 unauthorized\n192.168.1.10:44001 offline\n192.168.1.100:5555 device\nusb-id device";
+        let run = |args: &[&str], _: Option<&str>| match args {
+            ["devices"] => Ok(listing.into()),
+            ["-s", "192.168.1.10:44301", "get-state"] => Ok("device\r\n".into()),
+            _ => panic!("unexpected adb command: {args:?}"),
+        };
+        let reply = perform(PEER, Request::Connect { port: None }, &run).unwrap();
+        assert_eq!(reply.connected_port, Some(44301));
+        assert_eq!(reply.message, "Connected to 192.168.1.10:44301.");
+    }
+
+    #[test]
+    fn discovers_current_service_if_online_rows_are_ambiguous_or_stale() {
+        for listing in [
+            "192.168.1.10:44301 device\n192.168.1.10:44302 device",
+            "192.168.1.10:44301 device",
+        ] {
+            let run = |args: &[&str], _: Option<&str>| match args {
+                ["devices"] => Ok(listing.into()),
+                ["-s", "192.168.1.10:44301", "get-state"] if !listing.contains('\n') => {
+                    Ok("offline".into())
+                }
+                ["mdns", "services"] => Ok(LIST.into()),
+                ["connect", "192.168.1.10:30002"] => Ok("connected to 192.168.1.10:30002".into()),
+                ["-s", "192.168.1.10:30002", "get-state"] => Ok("device".into()),
+                _ => panic!("unexpected adb command: {args:?}"),
+            };
+            assert_eq!(
+                connect(PEER, None, &run).unwrap(),
+                SocketAddrV4::new(PEER, 30002)
+            );
+        }
+    }
+
+    #[test]
+    fn phone_supplied_port_wins_over_an_existing_connection() {
+        let run = |args: &[&str], _: Option<&str>| match args {
+            ["devices"] => Ok("192.168.1.10:44301 device".into()),
+            ["connect", "192.168.1.10:30002"] => Ok("connected to 192.168.1.10:30002".into()),
+            ["-s", "192.168.1.10:30002", "get-state"] => Ok("device".into()),
+            _ => panic!("unexpected adb command: {args:?}"),
+        };
+        assert_eq!(
+            connect(PEER, Some(30002), &run).unwrap(),
+            SocketAddrV4::new(PEER, 30002)
+        );
     }
 }

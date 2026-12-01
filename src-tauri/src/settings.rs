@@ -29,6 +29,20 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
+// This hint belongs to the phone and is checked against the current local ADB listener.
+pub fn last_port(app: &AppHandle) -> Option<u16> {
+    let path = app.path().app_data_dir().ok()?.join("last-port.json");
+    serde_json::from_slice::<u16>(&fs::read(path).ok()?)
+        .ok()
+        .filter(|p| *p != 0)
+}
+
+pub fn remember_port(app: &AppHandle, port: u16) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = save_json(dir.join("last-port.json"), &port);
+    }
+}
+
 pub fn load(app: &AppHandle) -> Result<Option<Pc>, String> {
     match fs::read(file(app)?) {
         Ok(data) => serde_json::from_slice(&data)
@@ -72,11 +86,14 @@ pub fn save_pc(app: AppHandle, host: String, port: u16, secret: String) -> Resul
     } else {
         Secret::parse(secret.trim())?.encode()
     };
-    let path = file(&app)?;
+    save_json(file(&app)?, &Pc { host, port, secret })
+}
+
+fn save_json(path: PathBuf, data: &impl Serialize) -> Result<(), String> {
     let dir = path.parent().ok_or("Missing app data directory.")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut tmp, &Pc { host, port, secret }).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut tmp, data).map_err(|e| e.to_string())?;
     tmp.flush().map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
