@@ -43,6 +43,13 @@ fn inspect(_: &AppHandle, _: bool, _: bool, _: Option<u16>) -> LocalAdb {
 
 async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String> {
     request.validate()?;
+    #[cfg(target_os = "android")]
+    if wifi_status(&app, "wirelessDebuggingState")
+        .await
+        .is_ok_and(|state| state == "disabled")
+    {
+        return Err("Wireless debugging is off. Turn it on in Developer options.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let pc = settings::load(&app)?.ok_or("Save your PC address and key first.")?;
         let previous = settings::last_port(&app);
@@ -77,12 +84,12 @@ async fn connect_phone(app: AppHandle, port: Option<u16>) -> Result<Reply, Strin
 }
 
 #[cfg(target_os = "android")]
-async fn permission(app: AppHandle, method: &str) -> Result<String, String> {
+async fn wifi_status(app: &AppHandle, method: &str) -> Result<String, String> {
     #[derive(Deserialize)]
-    struct Permission {
+    struct Status {
         status: String,
     }
-    let reply: Permission = app
+    let reply: Status = app
         .state::<Wifi>()
         .0
         .run_mobile_plugin_async(method, ())
@@ -92,18 +99,44 @@ async fn permission(app: AppHandle, method: &str) -> Result<String, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-async fn permission(_: AppHandle, _: &str) -> Result<String, String> {
-    Ok("unneeded".into())
+async fn wifi_status(_: &AppHandle, method: &str) -> Result<String, String> {
+    Ok(match method {
+        "wirelessDebuggingState" => "unknown",
+        _ => "unneeded",
+    }
+    .into())
+}
+
+#[tauri::command]
+async fn get_wireless_debugging_state(app: AppHandle) -> Result<String, String> {
+    wifi_status(&app, "wirelessDebuggingState").await
+}
+
+#[tauri::command]
+async fn open_developer_options(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        app.state::<Wifi>()
+            .0
+            .run_mobile_plugin_async("openDeveloperOptions", ())
+            .await
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Open Developer options on your Android phone.".into())
+    }
 }
 
 #[tauri::command]
 async fn get_discovery_permission(app: AppHandle) -> Result<String, String> {
-    permission(app, "discoveryPermission").await
+    wifi_status(&app, "discoveryPermission").await
 }
 
 #[tauri::command]
 async fn request_discovery_permission(app: AppHandle) -> Result<String, String> {
-    permission(app, "requestDiscoveryPermission").await
+    wifi_status(&app, "requestDiscoveryPermission").await
 }
 
 #[tauri::command]
@@ -143,6 +176,8 @@ pub fn run() {
             settings::save_pc,
             get_discovery_permission,
             request_discovery_permission,
+            get_wireless_debugging_state,
+            open_developer_options,
             connect_phone,
             pair_phone
         ])

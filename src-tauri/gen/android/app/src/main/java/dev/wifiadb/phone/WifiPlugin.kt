@@ -1,6 +1,8 @@
 package dev.wifiadb.phone
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -12,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -95,6 +98,33 @@ private fun debug(message: String) {
 class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     private val main = Handler(Looper.getMainLooper())
     private var current: Discovery? = null
+
+    @Command
+    fun wirelessDebuggingState(invoke: Invoke) {
+        // Android marks this setting readable but omits the key from the public SDK.
+        val status = try {
+            when (Settings.Global.getString(activity.contentResolver, "adb_wifi_enabled")) {
+                "0" -> "disabled"
+                "1" -> "enabled"
+                else -> "unknown"
+            }
+        } catch (_: SecurityException) {
+            "unknown"
+        }
+        invoke.resolve(JSObject().put("status", status))
+    }
+
+    @Command
+    fun openDeveloperOptions(invoke: Invoke) {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            invoke.resolve()
+        } catch (_: ActivityNotFoundException) {
+            invoke.reject("Open Developer options in Android Settings.")
+        } catch (_: SecurityException) {
+            invoke.reject("Open Developer options in Android Settings.")
+        }
+    }
 
     private fun discoveryStatus(missing: String): String = when {
         Build.VERSION.SDK_INT < 37 -> "unneeded"
