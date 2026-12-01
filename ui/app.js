@@ -158,7 +158,9 @@ function refreshKeyHint() {
 function setKeyMode(legacy) {
   legacyKey = legacy;
   keyInput.value = "";
-  keyInput.minLength = keyInput.maxLength = legacy ? 43 : 6;
+  const length = legacy ? "43" : "6";
+  keyInput.setAttribute("minlength", length);
+  keyInput.setAttribute("maxlength", length);
   keyInput.pattern = legacy ? "[A-Za-z0-9_\\-]{43}" : "[0-9]{6}";
   keyInput.inputMode = legacy ? "text" : "numeric";
   byId("key-label").textContent = legacy ? "Legacy companion key" : "PC setup code";
