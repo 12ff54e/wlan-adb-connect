@@ -4,8 +4,8 @@ Connect a Windows PC to your Android 11+ phone with one tap. The phone finds its
 
 ## Set up once
 
-1. Install Android SDK Platform-Tools on the PC. Run `wlan-adb-companion.exe` and keep it running. The companion prints a suggested PC address and the setup key on first use. If the PC has several adapters, use the IPv4 address the phone can reach. The default companion port is `47831`. If Windows asks about the firewall, allow access on the network you use for debugging. [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
-2. Install the APK on the phone. Open **Wi-Fi ADB → Set up PC** and save the PC address, companion port and 43-character key. To display the key again, run `wlan-adb-companion.exe --show-key`. On Android 17 or newer, tap **Allow local discovery** and grant Android's Nearby devices permission so the app can find the port and reach your LAN. [Android local-network permission](https://developer.android.com/privacy-and-security/local-network-permission)
+1. Open `wlan-adb-companion.exe` on the PC. The Windows folder includes `adb.exe` and its DLLs. Keep these files together if you move it. Under **PC listener**, find the address your phone can reach. The default port is `47831`. If Windows asks about the firewall, allow access on the network you use for debugging.
+2. Install the APK and open **Wi-Fi ADB → Set up PC** on the phone. Enter the PC address, port and the six digits under **Phone setup code** in the Windows window. Tap **Save PC** before the countdown ends. If Android asks for Nearby devices access, grant it so Wi-Fi ADB can reach your LAN and find the debugging port. You can also grant it from **Allow local discovery** on Android 17 or newer. [Android local-network permission](https://developer.android.com/privacy-and-security/local-network-permission)
 3. Enable **Developer options → Wireless debugging** on the phone. If Android already lists this PC under **Paired devices**, tap **Connect** in Wi-Fi ADB.
 4. For a new pairing, put Wi-Fi ADB and Android Settings in split screen first. In Settings, open **Wireless debugging → Pair device with pairing code** and keep the dialog open. In Wi-Fi ADB, tap **Pair this phone**, enter the six digits and tap **Pair phone**. The PC pairs and then tries to connect. [Android wireless debugging](https://developer.android.com/tools/adb#wireless)
 
@@ -13,9 +13,17 @@ If Wireless debugging is off, the app shows a notice with an **Open developer op
 
 Next time, leave Wireless debugging enabled and tap **Connect**. A success message includes the endpoint verified by the PC's ADB server. You can then close the phone app and use your normal ADB tools. After restarting Windows, launch the companion again.
 
+## Windows companion
+
+The window shows whether the PC is listening, which devices ADB sees, their connection states, and the result of the latest phone request. Click **Copy code** to put the current six digits on the Windows clipboard. **Hide to tray**, the minimize button, and the window's close button keep the listener running. Click the tray icon or reopen the executable to restore the window. Right-click the tray icon and choose **Quit companion** to stop it.
+
+The window generates a new code every 60 seconds while visible. Each code allows up to five setup attempts across all phones and can link one phone. After a successful setup or five attempts, the next code appears when the countdown ends. Hiding the window lets the last code expire. Open it again to set up another phone.
+
+The setup code lets the phone and PC establish an encrypted channel using SPAKE2 and Noise. The phone saves the PC's 256-bit credential over that channel and uses it for later connections, including when the companion is in the tray. Existing phones keep their saved credentials after an upgrade. Android's **Pair device with pairing code** dialog supplies a separate code for ADB pairing.
+
 ## How the ports work
 
-The Android app uses `NsdManager` to resolve `_adb-tls-connect._tcp` and, during pairing, `_adb-tls-pairing._tcp`. It accepts a service only when its resolved address belongs to the phone's Wi-Fi interface. It sends the ports to the PC over a Noise channel authenticated with the setup key. The companion builds the ADB target from the sender's IPv4 address and only uses PC-side discovery to find a missing port. Android protects the system call that reads the debugging port directly. [Android NSD](https://developer.android.com/reference/android/net/nsd/NsdManager) · [ADB wireless architecture](https://android.googlesource.com/platform/packages/modules/adb/+/HEAD/docs/dev/adb_wifi.md) · [Android ADB service](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/adb/AdbService.java)
+The Android app uses `NsdManager` to resolve `_adb-tls-connect._tcp` and, during pairing, `_adb-tls-pairing._tcp`. It accepts a service only when its resolved address belongs to the phone's Wi-Fi interface. It sends the ports to the PC over a Noise channel authenticated with the saved credential. The companion builds the ADB target from the sender's IPv4 address and only uses PC-side discovery to find a missing port. Android protects the system call that reads the debugging port directly. [Android NSD](https://developer.android.com/reference/android/net/nsd/NsdManager) · [ADB wireless architecture](https://android.googlesource.com/platform/packages/modules/adb/+/HEAD/docs/dev/adb_wifi.md) · [Android ADB service](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/adb/AdbService.java)
 
 The phone remembers the last connection port that the PC verified with ADB. On the next tap, it checks whether the phone's local listener still answers the ADB wireless TLS greeting. A match lets the phone supply the port even on networks that filter multicast. If that port changes, the app looks up the new service. The PC can also use an existing, verified ADB connection from the requesting phone to recover the current port.
 
@@ -29,20 +37,29 @@ With a VPN active, the app first tries the PC through a socket bound to Wi-Fi, t
 .\wlan-adb-companion.exe --help
 .\wlan-adb-companion.exe --listen 192.168.1.20:47831
 .\wlan-adb-companion.exe --adb "C:\Android\platform-tools\adb.exe"
+.\wlan-adb-companion.exe --headless
 ```
 
-The companion looks for ADB on `PATH`, in the configured Android SDK, beside its executable, and in the default Windows SDK location. It runs ADB as your current user, so your existing PC pairings still work. The setup key is stored in `%LOCALAPPDATA%\wlan-adb-connect\companion.key` on the PC and in private app data on the phone. Android backup is disabled for this app.
+The companion uses the copy of ADB beside its executable first. If you remove it, the companion checks a `platform-tools` subfolder, `PATH`, the configured Android SDK and the default Windows SDK location. Use `--adb` to select a specific copy. ADB runs as your current user, so existing PC pairings still work.
+
+Use `--headless` to serve previously linked phones from a terminal. For legacy clients, `--show-key` prints the persistent credential. Windows stores it in `%LOCALAPPDATA%\wlan-adb-connect\companion.key`. The phone stores it in private app data with Android backup disabled.
 
 ## Build from source
 
 Install Rust, Cargo's Tauri 2 CLI, JDK 17 or 21, and the Android SDK. Install platforms 37.0 (app) and 36 (Tauri library), Android Build-Tools and an NDK. Set `JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` to their installation directories. The native project is included in this repository. [Tauri Android prerequisites](https://v2.tauri.app/start/prerequisites/#android)
+
+For the Windows companion, building with the GNU Rust toolchain requires MinGW's `bin` directory on `PATH` so that `windres` can compile the window icon. With the MSVC Rust toolchain, use Visual Studio C++ Build Tools. The Windows UI requires the Microsoft Edge WebView2 Runtime. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows)
 
 ```powershell
 rustup target add aarch64-linux-android
 cargo install tauri-cli --version "^2" --locked
 cargo test --locked
 cargo build --locked --release -p wlan-adb-companion
+.\scripts\package-windows.ps1 -PlatformTools "$env:ANDROID_HOME\platform-tools"
+Set-Location src-tauri
 cargo tauri android build --debug --apk --target aarch64
 ```
 
-The Windows executable is in `target/release`. Tauri prints the signed debug APK path under `src-tauri/gen/android/app/build/outputs/apk`. For an x86-64 emulator, also install the `x86_64-linux-android` Rust target and add `x86_64` to the Tauri target list. The frontend ships inside the app and requires no web server or Node build.
+The packaging script copies the Windows executable, its loader (when required), ADB, the ADB DLLs and the Platform-Tools notice into `dist`. To use another output folder, pass `-OutputDirectory`. [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
+
+Tauri prints the signed debug APK path under `src-tauri/gen/android/app/build/outputs/apk`. For an x86-64 emulator, also install the `x86_64-linux-android` Rust target and add `x86_64` to the Tauri target list. The frontend ships inside the app and requires no web server or Node build.
