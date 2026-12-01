@@ -296,11 +296,26 @@ impl Service {
         }
         serve(&mut stream, secret, |request| {
             let action = match &request {
+                Request::PrepareQr => {
+                    let name = self.qr.prepare_phone(*peer.ip());
+                    return wlan_adb_protocol::Reply {
+                        ok: name.is_some(),
+                        message: if name.is_some() {
+                            "Ready to scan the QR shown on the PC."
+                        } else {
+                            "Open Show pairing QR on the PC, then start pairing on the phone."
+                        }
+                        .into(),
+                        connected_port: None,
+                        qr_service: name,
+                    };
+                }
                 Request::QrPort { service, port } => {
                     let accepted = self
                         .qr
                         .offer_endpoint(service, SocketAddrV4::new(*peer.ip(), *port));
                     return wlan_adb_protocol::Reply {
+                        qr_service: None,
                         ok: accepted,
                         message: if accepted {
                             "Sent the pairing port. Check the result in the Windows companion."

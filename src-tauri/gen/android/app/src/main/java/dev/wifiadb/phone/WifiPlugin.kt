@@ -47,10 +47,22 @@ internal class InspectArgs {
     var pairing: Boolean = false
     var connecting: Boolean = false
     var previousPort: Int? = null
-    var qrPairing: Boolean = false
+    var expectedQrService: String? = null
 }
 
 private data class WifiLink(val network: Network?, val addresses: Set<InetAddress>)
+
+private fun isLocalQrAddress(address: InetAddress): Boolean {
+    if (address.isLoopbackAddress) return true
+    if (address.isAnyLocalAddress || address.isMulticastAddress) return false
+    return try {
+        NetworkInterface.getByInetAddress(address) != null
+    } catch (_: java.net.SocketException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}
 
 // adbd answers a CNXN greeting with STLS on its wireless debugging listener. A probe
 // ends there. The single-use pairing service must be contacted only by the PC.
@@ -212,7 +224,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("Wireless debugging discovery is already running.")
             } else {
                 val previous = args.previousPort?.takeIf { args.connecting && it in 1..65535 }
-                val discovery = Discovery(nsd, link, types, previous, args.qrPairing) { ports, name ->
+                val discovery = Discovery(nsd, link, types, previous, args.expectedQrService) { ports, name ->
                     current = null
                     reply(ports, name)
                 }
@@ -233,9 +245,10 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         private val link: WifiLink,
         private val types: Set<String>,
         private val previous: Int?,
-        private val qrPairing: Boolean,
+        private val expectedQrService: String?,
         private val complete: (Map<String, Int>, String?) -> Unit,
     ) {
+        private val qrPairing = expectedQrService != null
         private var pairingService: String? = null
         private val ports = mutableMapOf<String, Int>()
         private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
@@ -275,7 +288,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         private fun startDiscovery() {
-            if (ports.size == types.size || nsd == null || link.addresses.isEmpty()) {
+            if (ports.size == types.size || nsd == null || (!qrPairing && link.addresses.isEmpty())) {
                 if (ports.size < types.size) debug("NSD unavailable or no verifiable Wi-Fi addresses")
                 finish()
                 return
@@ -288,7 +301,9 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         private fun discover(network: Network?) {
             val nsd = nsd ?: return
             try {
-                if (Build.VERSION.SDK_INT < 34 && multicast == null) {
+                // During a QR scan Settings is in front. Android only manages
+                // multicast reception automatically for foreground apps.
+                if ((qrPairing || Build.VERSION.SDK_INT < 34) && multicast == null) {
                     multicast = activity.applicationContext.getSystemService(WifiManager::class.java)
                         ?.createMulticastLock("wireless-adb-discovery")?.apply { acquire() }
                 }
@@ -297,7 +312,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                         override fun onServiceFound(info: NsdServiceInfo) {
                             main.post {
                                 if (!finished && type !in ports && pending.size < 64 &&
-                                    (!qrPairing || info.serviceName.startsWith("studio-"))) {
+                                    (!qrPairing || info.serviceName == expectedQrService)) {
                                     seenCount++
                                     pending.addLast(type to info)
                                     resolveNext()
@@ -359,10 +374,11 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         @Suppress("DEPRECATION")
         private fun resolved(type: String, info: NsdServiceInfo?) {
             if (finished) return
-            if (info != null && info.port in 1..65535) {
+            if (info != null && info.port in 1..65535 &&
+                (!qrPairing || info.serviceName == expectedQrService)) {
                 val addresses = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses
                     else listOfNotNull(info.host)
-                val local = link.addresses.filter { it in addresses }
+                val local = addresses.filter { it in link.addresses || (qrPairing && isLocalQrAddress(it)) }
                 if (local.isNotEmpty()) {
                     if (type == CONNECT) {
                         thread(name = "verify-adb-port") {
@@ -380,10 +396,6 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                                 candidateFinished(type, info.port.takeIf { open })
                             }
                         }
-                        return
-                    }
-                    if (qrPairing && !info.serviceName.startsWith("studio-")) {
-                        candidateFinished(type, null)
                         return
                     }
                     pairingService = info.serviceName

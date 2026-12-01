@@ -56,7 +56,7 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
         let pc = settings::load(&app)?.ok_or("Set up your PC first.")?;
         let previous = settings::last_port(&app);
         let local = match &mut request {
-            Request::QrPort { .. } => inspect(&app, false, false, None),
+            Request::PrepareQr | Request::QrPort { .. } => inspect(&app, false, false, None),
             Request::Connect { port } => {
                 let local = inspect(&app, false, port.is_none(), previous);
                 *port = port.or(local.connect_port);
@@ -85,19 +85,31 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
 async fn assist_qr_pairing(app: AppHandle) -> Result<Reply, String> {
     #[cfg(target_os = "android")]
     {
+        // Contact the saved PC before waiting for a scan. Each QR code names one service.
+        let prepared = dispatch(app.clone(), Request::PrepareQr)
+            .await
+            .map_err(|error| format!("Could not start QR pairing with the saved PC. {error} Check that the updated Windows companion is running."))?;
+        if !prepared.ok {
+            return Ok(prepared);
+        }
+        let expected = prepared.qr_service.ok_or(
+            "The PC did not send a QR session. Select Show pairing QR in the Windows companion and try again.",
+        )?;
         let local: LocalAdb = app
             .state::<Wifi>()
             .0
             .run_mobile_plugin_async(
                 "inspect",
-                serde_json::json!({ "pairing": true, "qrPairing": true }),
+                serde_json::json!({ "pairing": true, "expectedQrService": expected }),
             )
             .await
             .map_err(|e| e.to_string())?;
-        let (Some(service), Some(port)) = (local.pairing_service, local.pairing_port) else {
-            return Err("Could not find this phone’s QR pairing port. Check whether the PC already paired, or show a fresh QR code and scan again.".into());
-        };
-        dispatch(app, Request::QrPort { service, port }).await
+        match (local.pairing_service, local.pairing_port) {
+            (Some(service), Some(port)) if service == expected && port != 0 => {
+                dispatch(app, Request::QrPort { service, port }).await
+            }
+            _ => Err("Reached your PC, but Android did not report this QR code’s pairing port on this phone. Check the pairing result on the PC. If it is still waiting, show a fresh QR code and scan it from Wireless debugging in Android Settings.".into()),
+        }
     }
     #[cfg(not(target_os = "android"))]
     {

@@ -352,7 +352,7 @@ pub(crate) fn pair_at(address: SocketAddrV4, password: &str, run: &Run) -> Resul
 fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String> {
     request.validate()?;
     let (prefix, connected) = match request {
-        Request::QrPort { .. } => {
+        Request::QrPort { .. } | Request::PrepareQr => {
             return Err("A QR pairing session on the PC must accept the port.".into())
         }
         Request::Connect { port } => ("", connect(peer, port, run)?),
@@ -367,6 +367,7 @@ fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String>
                 Ok(endpoint) => ("Paired. ", endpoint),
                 Err(reason) => {
                     return Ok(Reply {
+                        qr_service: None,
                         ok: true,
                         message: format!(
                             "Paired. Connection still pending. {reason} Tap Connect to retry."
@@ -378,6 +379,7 @@ fn perform(peer: Ipv4Addr, request: Request, run: &Run) -> Result<Reply, String>
         }
     };
     Ok(Reply {
+        qr_service: None,
         ok: true,
         message: format!("{prefix}Connected to {connected}."),
         connected_port: Some(connected.port()),
@@ -388,6 +390,7 @@ pub fn handle(adb: &Path, peer: Ipv4Addr, request: Request) -> Reply {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let run = |args: &[&str], input: Option<&str>| run_command(adb, args, input, deadline);
     perform(peer, request, &run).unwrap_or_else(|message| Reply {
+        qr_service: None,
         ok: false,
         message,
         connected_port: None,

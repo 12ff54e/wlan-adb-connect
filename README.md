@@ -9,7 +9,9 @@ Connect a Windows PC to your Android 11+ phone with one tap. The phone finds its
 3. Enable **Developer options → Wireless debugging** on the phone. If Android already lists this PC under **Paired devices**, tap **Connect** in Wi-Fi ADB.
 4. For a new ADB pairing, click **Show pairing QR** in the Windows companion. On the phone, open **Developer options → Wireless debugging → Pair device with QR code** and scan the square on your PC. Keep the pairing screen open until the companion shows the result. It tries to connect as soon as pairing succeeds. [Android wireless debugging](https://developer.android.com/tools/adb#wireless)
 
-If the PC keeps waiting after a scan, show a fresh QR on Windows. On the linked phone, open **Wi-Fi ADB → Pair this phone → Help PC find this phone**, then scan the QR in Android Settings. Wi-Fi ADB watches for the phone’s pairing port for up to 90 seconds and sends it to the companion over its saved connection.
+If the PC keeps waiting after a scan, show a fresh QR on Windows. On the linked phone, open the **Wi-Fi ADB** app and tap **Pair by QR code** below **Connect**. Switch to Android Settings and scan the QR again. Wi-Fi ADB watches for the phone’s pairing port for up to 90 seconds and sends it to the companion over its saved connection.
+
+When the Windows window shows **Phone at … reached this PC**, the helper has contacted the companion. If the phone instead reports **Cannot reach the PC**, verify its saved IPv4 address and port, the Windows firewall rule for the companion, and whether the phone’s Wi-Fi or VPN allows traffic to that address. A USB debugging connection can help diagnose the route.
 
 To pair by typing instead, put Wi-Fi ADB and Android Settings in split screen. Open **Wireless debugging → Pair device with pairing code** and keep the dialog open. In **Wi-Fi ADB → Pair this phone**, enter the six digits from Android and tap **Pair phone**.
 

@@ -1,7 +1,7 @@
 use crate::adb;
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Serialize;
-use std::net::SocketAddrV4;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -29,6 +29,7 @@ struct Session {
     next_lookup: Instant,
     endpoint: Option<SocketAddrV4>,
     discovery_error: Option<String>,
+    prepared_phone: Option<Ipv4Addr>,
 }
 
 impl Session {
@@ -55,6 +56,7 @@ impl Session {
             next_lookup: now,
             endpoint: None,
             discovery_error: None,
+            prepared_phone: None,
         })
     }
 }
@@ -84,10 +86,10 @@ impl Status {
                 let remaining = session.expires.saturating_duration_since(now);
                 return QrView {
                     state: "waiting",
-                    message: session
-                        .discovery_error
-                        .clone()
-                        .unwrap_or_else(|| "Waiting for your phone to scan.".into()),
+                    message: match session.prepared_phone {
+                        Some(peer) => format!("Phone at {peer} reached this PC. Waiting for its QR scan and pairing port…"),
+                        None => session.discovery_error.clone().unwrap_or_else(|| "Waiting for the phone’s pairing service…".into()),
+                    },
                     seconds_remaining: remaining.as_secs()
                         + u64::from(remaining.subsec_nanos() != 0),
                     modules: session.modules.clone(),
@@ -161,6 +163,16 @@ impl QrPairing {
             self.wake.notify_one();
         }
         state.status.view(Instant::now())
+    }
+
+    pub fn prepare_phone(&self, peer: Ipv4Addr) -> Option<String> {
+        let mut state = self.state.lock().unwrap();
+        state.status.expire(Instant::now());
+        let Status::Waiting(session) = &mut state.status else {
+            return None;
+        };
+        session.prepared_phone = Some(peer);
+        Some(session.name.clone())
     }
 
     pub fn offer_endpoint(&self, name: &str, address: SocketAddrV4) -> bool {
@@ -290,6 +302,30 @@ mod tests {
             "studio-a"
         )
         .is_err());
+    }
+
+    #[test]
+    fn phone_preflight_shows_the_peer_and_returns_only_the_active_service_name() {
+        let qr = QrPairing::default();
+        let peer = Ipv4Addr::new(192, 168, 0, 2);
+        assert_eq!(qr.prepare_phone(peer), None);
+        let session = Session::new(Instant::now()).unwrap();
+        let name = session.name.clone();
+        qr.state.lock().unwrap().status = Status::Waiting(session);
+        assert_eq!(qr.prepare_phone(peer), Some(name));
+        assert_eq!(
+            qr.snapshot().message,
+            "Phone at 192.168.0.2 reached this PC. Waiting for its QR scan and pairing port…"
+        );
+        qr.cancel();
+        assert_eq!(qr.prepare_phone(peer), None);
+        qr.state.lock().unwrap().status = Status::Pairing(SocketAddrV4::new(peer, 40000));
+        assert_eq!(qr.prepare_phone(peer), None);
+        let mut expired = Session::new(Instant::now()).unwrap();
+        expired.expires = Instant::now();
+        qr.state.lock().unwrap().status = Status::Waiting(expired);
+        assert_eq!(qr.prepare_phone(peer), None);
+        assert_eq!(qr.snapshot().state, "expired");
     }
 
     #[test]

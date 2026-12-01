@@ -51,6 +51,7 @@ impl Secret {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    PrepareQr,
     Connect {
         port: Option<u16>,
     },
@@ -69,6 +70,7 @@ pub enum Request {
 impl Request {
     pub fn validate(&self) -> Result<(), String> {
         let port = match self {
+            Self::PrepareQr => return Ok(()),
             Self::QrPort { service, port } => {
                 // QR service names are DNS labels chosen by the companion.
                 if service.len() > 63
@@ -115,6 +117,8 @@ pub struct Reply {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connected_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qr_service: Option<String>,
 }
 
 fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
@@ -233,6 +237,7 @@ pub fn serve(
     let reply = match request.validate() {
         Ok(()) => handle(request),
         Err(message) => Reply {
+            qr_service: None,
             ok: false,
             message,
             connected_port: None,
@@ -272,6 +277,7 @@ mod tests {
                 code: "001234".to_owned(),
             },
             Request::Connect { port: None },
+            Request::PrepareQr,
             Request::QrPort {
                 service: "studio-ownphone123".into(),
                 port: 31123,
@@ -287,6 +293,7 @@ mod tests {
                 serve(&mut server, &key, |request| {
                     assert!(request == expected);
                     Reply {
+                        qr_service: None,
                         ok: true,
                         message: "Connected.".to_owned(),
                         connected_port: Some(37777),
