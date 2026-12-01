@@ -1,0 +1,4 @@
+[workspace]
+members = ["companion", "protocol", "src-tauri"]
+default-members = ["companion", "protocol"]
+resolver = "2"

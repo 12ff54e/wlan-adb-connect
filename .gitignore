@@ -1,0 +1,6 @@
+/target/
+**/target/
+/dist/
+/.gradle/
+/src-tauri/gen/schemas/
+*.log
