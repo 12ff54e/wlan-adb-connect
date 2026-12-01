@@ -12,6 +12,8 @@ use wlan_adb_protocol::{Reply, Request};
 struct LocalAdb {
     network_handle: Option<u64>,
     pairing_port: Option<u16>,
+    #[cfg(target_os = "android")]
+    pairing_service: Option<String>,
     connect_port: Option<u16>,
 }
 
@@ -54,6 +56,7 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
         let pc = settings::load(&app)?.ok_or("Set up your PC first.")?;
         let previous = settings::last_port(&app);
         let local = match &mut request {
+            Request::QrPort { .. } => inspect(&app, false, false, None),
             Request::Connect { port } => {
                 let local = inspect(&app, false, port.is_none(), previous);
                 *port = port.or(local.connect_port);
@@ -76,6 +79,31 @@ async fn dispatch(app: AppHandle, mut request: Request) -> Result<Reply, String>
     })
     .await
     .map_err(|_| "The connection task stopped unexpectedly.".to_string())?
+}
+
+#[tauri::command]
+async fn assist_qr_pairing(app: AppHandle) -> Result<Reply, String> {
+    #[cfg(target_os = "android")]
+    {
+        let local: LocalAdb = app
+            .state::<Wifi>()
+            .0
+            .run_mobile_plugin_async(
+                "inspect",
+                serde_json::json!({ "pairing": true, "qrPairing": true }),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let (Some(service), Some(port)) = (local.pairing_service, local.pairing_port) else {
+            return Err("Could not find this phone’s QR pairing port. Check whether the PC already paired, or show a fresh QR code and scan again.".into());
+        };
+        dispatch(app, Request::QrPort { service, port }).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Open Wi-Fi ADB on your Android phone to find its pairing port.".into())
+    }
 }
 
 #[tauri::command]
@@ -178,6 +206,7 @@ pub fn run() {
             request_discovery_permission,
             get_wireless_debugging_state,
             open_developer_options,
+            assist_qr_pairing,
             connect_phone,
             pair_phone
         ])

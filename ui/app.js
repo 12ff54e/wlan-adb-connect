@@ -85,6 +85,7 @@ function updateAdbControls() {
   primary.disabled = busy || (pc.configured && off);
   byId("open-pair").disabled = busy || off;
   byId("pair-submit").disabled = busy || off;
+  byId("assist-qr").disabled = busy || off;
   byId("open-developer-options").disabled = openingDeveloperOptions;
 }
 
@@ -114,6 +115,7 @@ function checkDebuggingState() {
         byId("developer-options-error").hidden = true;
         showFeedback("home");
         showFeedback("pair");
+        showFeedback("assist");
         pairingCode.value = "";
       }
       debuggingState = state;
@@ -195,6 +197,7 @@ function showView(next, focusTitle = true) {
     showFeedback(next);
   } else if (next === "pair") {
     showFeedback(next);
+    showFeedback("assist");
   }
   renderPc();
   if (focusTitle) {
@@ -311,6 +314,30 @@ byId("settings-form").addEventListener("submit", async (event) => {
 byId("pair-form").addEventListener("submit", (event) => {
   event.preventDefault();
   runAdb(true);
+});
+byId("assist-qr").addEventListener("click", async () => {
+  if (busy || debuggingState === "disabled") return;
+  const button = byId("assist-qr");
+  const stopsAtStart = debuggingStops;
+  showFeedback("assist");
+  setBusy(true, button, "Waiting for QR scan…");
+  try {
+    await checkDebuggingState();
+    if (debuggingStops !== stopsAtStart) return;
+    let permission = await invoke("get_discovery_permission");
+    if (permission === "prompt") permission = await invoke("request_discovery_permission");
+    renderDiscoveryPermission(permission);
+    if (permission !== "granted" && permission !== "unneeded") {
+      throw new Error("Allow Nearby devices in Android Settings → Apps → Wi-Fi ADB → Permissions, then try again.");
+    }
+    showFeedback("assist", "In Android Settings, open Wireless debugging → Pair device with QR code and scan the QR on your PC.");
+    const reply = await invoke("assist_qr_pairing");
+    if (debuggingStops === stopsAtStart) showFeedback("assist", reply.message, reply.ok);
+  } catch (error) {
+    if (debuggingStops === stopsAtStart) showFeedback("assist", errorMessage(error), false);
+  } finally {
+    setBusy(false, button);
+  }
 });
 primary.addEventListener("click", () => pc.configured ? runAdb(false) : openView("settings"));
 byId("open-settings").addEventListener("click", () => openView("settings"));

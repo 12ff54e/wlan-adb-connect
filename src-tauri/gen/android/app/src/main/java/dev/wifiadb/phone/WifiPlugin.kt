@@ -47,6 +47,7 @@ internal class InspectArgs {
     var pairing: Boolean = false
     var connecting: Boolean = false
     var previousPort: Int? = null
+    var qrPairing: Boolean = false
 }
 
 private data class WifiLink(val network: Network?, val addresses: Set<InetAddress>)
@@ -195,10 +196,11 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
             if (args.pairing) types.add(PAIRING)
             if (args.connecting) types.add(CONNECT)
 
-            fun reply(ports: Map<String, Int>) {
+            fun reply(ports: Map<String, Int>, pairingService: String? = null) {
                 val result = JSObject()
                 result.put("networkHandle", link.network?.networkHandle ?: JSONObject.NULL)
                 result.put("pairingPort", ports[PAIRING] ?: JSONObject.NULL)
+                result.put("pairingService", pairingService ?: JSONObject.NULL)
                 result.put("connectPort", ports[CONNECT] ?: JSONObject.NULL)
                 invoke.resolve(result)
             }
@@ -210,9 +212,9 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("Wireless debugging discovery is already running.")
             } else {
                 val previous = args.previousPort?.takeIf { args.connecting && it in 1..65535 }
-                val discovery = Discovery(nsd, link, types, previous) { ports ->
+                val discovery = Discovery(nsd, link, types, previous, args.qrPairing) { ports, name ->
                     current = null
-                    reply(ports)
+                    reply(ports, name)
                 }
                 current = discovery
                 discovery.start()
@@ -231,8 +233,10 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         private val link: WifiLink,
         private val types: Set<String>,
         private val previous: Int?,
-        private val complete: (Map<String, Int>) -> Unit,
+        private val qrPairing: Boolean,
+        private val complete: (Map<String, Int>, String?) -> Unit,
     ) {
+        private var pairingService: String? = null
         private val ports = mutableMapOf<String, Int>()
         private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
         private val pending = ArrayDeque<Pair<String, NsdServiceInfo>>()
@@ -252,7 +256,8 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         fun start() {
-            main.postDelayed(timeout, DISCOVERY_MS)
+            // QR discovery can start before the user opens Settings and scans the PC screen.
+            main.postDelayed(timeout, if (qrPairing) 90_000L else DISCOVERY_MS)
             if (previous == null) {
                 startDiscovery()
             } else {
@@ -291,7 +296,8 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                     val listener = object : NsdManager.DiscoveryListener {
                         override fun onServiceFound(info: NsdServiceInfo) {
                             main.post {
-                                if (!finished && type !in ports && pending.size < 64) {
+                                if (!finished && type !in ports && pending.size < 64 &&
+                                    (!qrPairing || info.serviceName.startsWith("studio-"))) {
                                     seenCount++
                                     pending.addLast(type to info)
                                     resolveNext()
@@ -376,6 +382,11 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                         }
                         return
                     }
+                    if (qrPairing && !info.serviceName.startsWith("studio-")) {
+                        candidateFinished(type, null)
+                        return
+                    }
+                    pairingService = info.serviceName
                     candidateFinished(type, info.port)
                     return
                 }
@@ -404,7 +415,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
             }
             multicast?.let { if (it.isHeld) it.release() }
             pending.clear()
-            complete(ports)
+            complete(ports, pairingService)
         }
     }
 }
