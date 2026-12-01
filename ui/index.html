@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10171b">
+  <meta name="color-scheme" content="dark">
+  <title>Wi-Fi ADB</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="masthead">
+      <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>Wi-Fi ADB</div>
+      <button type="button" class="text-button" id="open-settings" hidden>PC settings</button>
+    </header>
+    <main>
+      <section id="home" aria-labelledby="home-title">
+        <h1 id="home-title" tabindex="-1">Wireless debugging</h1>
+        <div class="pc-card">
+          <div class="diagram" aria-hidden="true">
+            <div class="phone"><i></i></div><div class="link-dots"></div><div class="monitor"><i></i></div>
+          </div>
+          <div class="pc-label">PC companion</div>
+          <p class="pc-name" id="pc-name">Loading…</p>
+          <p class="subtle" id="pc-detail"></p>
+          <button type="button" id="primary" class="action" disabled>Connect</button>
+        </div>
+        <div id="home-feedback" class="feedback" role="status" hidden></div>
+        <section class="options" id="connection-options" aria-label="Connection options" hidden>
+          <button type="button" id="open-pair" class="row">
+            <span>Pair this phone</span><span class="chevron" aria-hidden="true"></span>
+          </button>
+          <details id="port-options">
+            <summary class="row"><span>Connection port</span><span class="value" id="port-state">Automatic</span><span class="chevron" aria-hidden="true"></span></summary>
+            <div class="inset">
+              <label for="connect-port">ADB connection port</label>
+              <input id="connect-port" type="text" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" autocomplete="off" placeholder="Automatic" aria-describedby="connect-help">
+              <p class="field-hint" id="connect-help">If discovery fails, enter the port beside “IP address &amp; Port” in Wireless debugging.</p>
+            </div>
+          </details>
+        </section>
+      </section>
+      <section id="settings" aria-labelledby="settings-title" hidden>
+        <button class="back" type="button" data-back><span aria-hidden="true">←</span> Back</button>
+        <h1 id="settings-title" tabindex="-1">PC settings</h1>
+        <p class="intro">Use the address, port, and key shown by the companion on your PC.</p>
+        <form id="settings-form">
+          <label for="host">PC IPv4 address</label>
+          <input id="host" name="host" type="text" inputmode="decimal" placeholder="192.168.1.20" required maxlength="15" autocapitalize="none" autocomplete="off" spellcheck="false">
+          <label for="pc-port">Companion port</label>
+          <input id="pc-port" name="port" type="text" inputmode="numeric" pattern="[0-9]{1,5}" required maxlength="5" autocomplete="off" value="47831">
+          <label for="key">Companion key</label>
+          <input id="key" name="key" type="password" minlength="43" maxlength="43" pattern="[A-Za-z0-9_\-]{43}" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
+          <p id="key-hint" class="field-hint"></p>
+          <div id="settings-feedback" class="feedback" role="status" hidden></div>
+          <button class="action" type="submit">Save PC</button>
+        </form>
+      </section>
+      <section id="pair" aria-labelledby="pair-title" hidden>
+        <button class="back" type="button" data-back><span aria-hidden="true">←</span> Back</button>
+        <h1 id="pair-title" tabindex="-1">Pair this phone</h1>
+        <p class="intro">Open this app and Android Settings in split screen. In Wireless debugging, tap “Pair device with pairing code” and leave the dialog open.</p>
+        <form id="pair-form">
+          <label for="code">Six-digit pairing code</label>
+          <input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="off" placeholder="••••••">
+          <details class="compact-details">
+            <summary>Enter pairing port manually</summary>
+            <div class="inset">
+              <label for="pair-port">Pairing port</label>
+              <input id="pair-port" name="port" type="text" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" autocomplete="off" placeholder="Automatic" aria-describedby="pair-help">
+              <p id="pair-help" class="field-hint">Use the port in the pairing code dialog.</p>
+            </div>
+          </details>
+          <div id="pair-feedback" class="feedback" role="status" hidden></div>
+          <button type="submit" class="action">Pair phone</button>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

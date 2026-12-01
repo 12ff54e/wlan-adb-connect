@@ -1,0 +1,203 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const DEFAULT_PORT = 47831;
+const primary = byId("primary");
+const hostInput = byId("host");
+const companionPort = byId("pc-port");
+const keyInput = byId("key");
+const connectPort = byId("connect-port");
+const pairingCode = byId("code");
+const pairingPort = byId("pair-port");
+let pc = { host: "", port: DEFAULT_PORT, configured: false };
+let view = "home";
+let busy = false;
+
+function invoke(command, args) {
+  if (!window.__TAURI__?.core?.invoke) {
+    throw new Error("Open Wi-Fi ADB in the installed app to contact your PC.");
+  }
+  return window.__TAURI__.core.invoke(command, args);
+}
+
+function showFeedback(section, message = "", ok = true) {
+  const box = byId(section + "-feedback");
+  box.hidden = !message;
+  box.classList.toggle("error", !ok);
+  box.textContent = message;
+}
+
+function errorMessage(err) {
+  return typeof err === "string" ? err : err?.message || "The request failed. Try again.";
+}
+
+function renderPc() {
+  byId("pc-name").textContent = pc.configured ? pc.host : "No PC saved";
+  byId("pc-detail").textContent = pc.configured
+    ? "Companion port " + pc.port
+    : "Add the PC that runs adb for this phone.";
+  primary.textContent = pc.configured ? "Connect" : "Set up PC";
+  byId("open-settings").hidden = view !== "home" || !pc.configured;
+  byId("connection-options").hidden = !pc.configured;
+}
+
+function refreshKeyHint() {
+  const samePc = pc.configured && hostInput.value.trim() === pc.host
+    && Number(companionPort.value) === pc.port;
+  keyInput.required = !samePc;
+  byId("key-hint").textContent = samePc
+    ? "Leave blank to keep the saved key."
+    : "Paste the 43-character key from your PC.";
+}
+
+function showView(next, focusTitle = true) {
+  if (next === "pair" && !pc.configured) next = "home";
+  if (next !== view) {
+    pairingCode.value = "";
+    pairingPort.value = "";
+    keyInput.value = "";
+    byId("pair-form").querySelector("details").open = false;
+  }
+  for (const section of ["home", "settings", "pair"]) {
+    byId(section).hidden = section !== next;
+  }
+  view = next;
+  if (next === "settings") {
+    hostInput.value = pc.host;
+    companionPort.value = pc.port || DEFAULT_PORT;
+    refreshKeyHint();
+    showFeedback(next);
+  } else if (next === "pair") {
+    showFeedback(next);
+  }
+  renderPc();
+  if (focusTitle) {
+    byId(next + "-title").focus();
+    window.scrollTo(0, 0);
+  }
+}
+
+function openView(next) {
+  if (busy) return;
+  history.pushState({ view: next }, "");
+  showView(next);
+}
+
+function goHome() {
+  if (history.state?.view && history.state.view !== "home") history.back();
+  showView("home");
+}
+
+function setBusy(value, button, label) {
+  busy = value;
+  for (const control of document.querySelectorAll("button, input")) {
+    control.disabled = value;
+  }
+  if (button) {
+    if (value) {
+      button.dataset.restingLabel = button.textContent;
+      button.textContent = label;
+    } else {
+      button.textContent = button.dataset.restingLabel;
+      delete button.dataset.restingLabel;
+    }
+  }
+}
+
+function portValue(input) {
+  const raw = input.value.trim();
+  const port = Number(raw);
+  input.setCustomValidity(raw && (!/^[0-9]{1,5}$/.test(raw) || port < 1 || port > 65535)
+    ? "Enter a port from 1 to 65535." : "");
+  if (!input.validity.valid) {
+    const details = input.closest("details");
+    if (details) details.open = true;
+    input.reportValidity();
+    return undefined;
+  }
+  return raw ? port : null;
+}
+
+function updatePortState() {
+  byId("port-state").textContent = connectPort.value.trim() || "Automatic";
+}
+
+async function runAdb(pair) {
+  if (busy) return;
+  const port = portValue(pair ? pairingPort : connectPort);
+  if (port === undefined) return;
+  const button = pair ? byId("pair-form").querySelector("button") : primary;
+  const code = pairingCode.value;
+  showFeedback(view);
+  setBusy(true, button, pair ? "Pairing…" : "Connecting…");
+  let reply;
+  try {
+    reply = pair
+      ? await invoke("pair_phone", { port, code })
+      : await invoke("connect_phone", { port });
+  } catch (err) {
+    reply = { ok: false, message: errorMessage(err) };
+  } finally {
+    setBusy(false, button);
+  }
+  if (pair && reply.ok && view === "pair") goHome();
+  showFeedback(view, reply.message, reply.ok);
+}
+
+byId("settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const host = hostInput.value.trim();
+  const port = portValue(companionPort);
+  if (!port) return;
+  const button = event.currentTarget.querySelector("button");
+  showFeedback("settings");
+  setBusy(true, button, "Saving…");
+  try {
+    await invoke("save_pc", { host, port, secret: keyInput.value.trim() });
+    if (pc.host !== host || pc.port !== port) {
+      connectPort.value = "";
+      updatePortState();
+    }
+    pc = { host, port, configured: true };
+    goHome();
+    showFeedback("home", "PC saved.");
+  } catch (err) {
+    showFeedback(view, errorMessage(err), false);
+  } finally {
+    setBusy(false, button);
+  }
+});
+
+byId("pair-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  runAdb(true);
+});
+primary.addEventListener("click", () => pc.configured ? runAdb(false) : openView("settings"));
+byId("open-settings").addEventListener("click", () => openView("settings"));
+byId("open-pair").addEventListener("click", () => openView("pair"));
+for (const button of document.querySelectorAll("[data-back]")) button.addEventListener("click", goHome);
+hostInput.addEventListener("input", refreshKeyHint);
+companionPort.addEventListener("input", refreshKeyHint);
+connectPort.addEventListener("input", updatePortState);
+for (const input of [companionPort, connectPort, pairingPort]) {
+  input.addEventListener("input", () => input.setCustomValidity(""));
+}
+window.addEventListener("popstate", (event) => showView(event.state?.view || "home"));
+window.addEventListener("keydown", (event) => {
+  if (!busy && event.key === "Escape" && view !== "home") goHome();
+});
+
+async function loadPc() {
+  history.replaceState({ view: "home" }, "");
+  setBusy(true);
+  try {
+    pc = await invoke("get_pc");
+  } catch (err) {
+    showFeedback("home", errorMessage(err), false);
+  } finally {
+    showView("home", false);
+    setBusy(false);
+  }
+}
+loadPc();
