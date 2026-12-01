@@ -83,6 +83,7 @@ function updateAdbControls() {
   const off = debuggingState === "disabled";
   byId("debugging-off").hidden = !off;
   primary.disabled = busy || (pc.configured && off);
+  byId("home-qr").disabled = busy || off;
   byId("open-pair").disabled = busy || off;
   byId("pair-submit").disabled = busy || off;
   byId("assist-qr").disabled = busy || off;
@@ -142,6 +143,7 @@ function renderPc() {
     ? "Companion port " + pc.port
     : "Add the PC that runs adb for this phone.";
   primary.textContent = pc.configured ? "Connect" : "Set up PC";
+  byId("home-qr").hidden = !pc.configured;
   byId("open-settings").hidden = view !== "home" || !pc.configured;
   byId("connection-options").hidden = !pc.configured;
   updateAdbControls();
@@ -315,12 +317,11 @@ byId("pair-form").addEventListener("submit", (event) => {
   event.preventDefault();
   runAdb(true);
 });
-byId("assist-qr").addEventListener("click", async () => {
+async function assistQrPairing() {
   if (busy || debuggingState === "disabled") return;
-  const button = byId("assist-qr");
   const stopsAtStart = debuggingStops;
-  showFeedback("assist");
-  setBusy(true, button, "Waiting for QR scan…");
+  showFeedback("assist", "Preparing QR pairing…");
+  setBusy(true);
   try {
     await checkDebuggingState();
     if (debuggingStops !== stopsAtStart) return;
@@ -336,8 +337,14 @@ byId("assist-qr").addEventListener("click", async () => {
   } catch (error) {
     if (debuggingStops === stopsAtStart) showFeedback("assist", errorMessage(error), false);
   } finally {
-    setBusy(false, button);
+    setBusy(false);
   }
+}
+byId("assist-qr").addEventListener("click", assistQrPairing);
+byId("home-qr").addEventListener("click", () => {
+  if (!pc.configured || busy || debuggingState === "disabled") return;
+  openView("pair");
+  assistQrPairing();
 });
 primary.addEventListener("click", () => pc.configured ? runAdb(false) : openView("settings"));
 byId("open-settings").addEventListener("click", () => openView("settings"));

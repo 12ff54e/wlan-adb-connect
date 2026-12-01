@@ -97,6 +97,12 @@ h1 { margin: 0 0 20px; font-size: clamp(1.8rem, 7.6vw, 2.35rem); font-weight: 62
 }
 .action:hover:enabled { background: #cef6b8; }
 .action:active:enabled { background: #aedd98; }
+.secondary-action { margin-top: 8px; color: var(--mint); background: transparent; border-color: #52694d; }
+.secondary-action:hover:enabled, .secondary-action:active:enabled { background: #2b382e; }
+.qr-help { border: 1px solid #455a48; border-radius: 14px; background: #1e2a25; padding: 15px; }
+.qr-help h2, .manual-title { margin: 0; font-size: 1.08rem; }
+.qr-help .action { margin-top: 12px; }
+.manual-title { margin: 23px 0 12px; }
 .feedback { margin: 14px 0 0; padding: 12px 14px; border: 1px solid #5b7256; background: #24332b; color: #e1f3d9; border-radius: 10px; font-size: .93rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .feedback.error { background: #352a29; border-color: #855e56; color: #ffdad0; }
 .warning { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #80683c; border-radius: 10px; background: #322d21; color: #ffe4ae; line-height: 1.4; }

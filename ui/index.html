@@ -34,6 +34,7 @@
           <p class="pc-name" id="pc-name">Loading…</p>
           <p class="subtle" id="pc-detail"></p>
           <button type="button" id="primary" class="action" disabled>Connect</button>
+          <button type="button" id="home-qr" class="action secondary-action" hidden>Pair by QR code</button>
         </div>
         <div id="home-feedback" class="feedback" role="status" hidden></div>
         <section class="options" id="connection-options" aria-label="Connection options" hidden>
@@ -74,6 +75,13 @@
       <section id="pair" aria-labelledby="pair-title" hidden>
         <button class="back" type="button" data-back><span aria-hidden="true">←</span> Back</button>
         <h1 id="pair-title" tabindex="-1">Pair this phone</h1>
+        <section class="qr-help" aria-labelledby="qr-help-title">
+          <h2 id="qr-help-title">Pair by QR code</h2>
+          <p id="assist-hint" class="field-hint">Select <strong>Show pairing QR</strong> in the Windows companion. Tap the button below before scanning to send this phone’s pairing port to the PC.</p>
+          <button id="assist-qr" type="button" class="action" aria-describedby="assist-hint">Help PC find this phone</button>
+          <div id="assist-feedback" class="feedback" role="status" hidden></div>
+        </section>
+        <h2 class="manual-title">Pair with a six-digit code</h2>
         <p class="intro">Open this app and Android Settings in split screen. In Wireless debugging, tap “Pair device with pairing code” and leave the dialog open.</p>
         <form id="pair-form">
           <label for="code">Android pairing code</label>
@@ -92,11 +100,6 @@
           <div id="pair-feedback" class="feedback" role="status" hidden></div>
           <button type="submit" class="action" id="pair-submit">Pair phone</button>
         </form>
-        <div class="options">
-          <button id="assist-qr" type="button" class="row" aria-describedby="assist-hint">Help PC find this phone</button>
-          <p id="assist-hint" class="field-hint inset">Use this if the Windows companion keeps waiting after you scan its pairing QR. Tap here, then scan the QR again in Android Settings.</p>
-        </div>
-        <div id="assist-feedback" class="feedback" role="status" hidden></div>
       </section>
     </main>
   </div>
