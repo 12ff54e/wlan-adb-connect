@@ -9,6 +9,7 @@ const keyInput = byId("key");
 const connectPort = byId("connect-port");
 const pairingCode = byId("code");
 const pairingPort = byId("pair-port");
+const pairingConnectPort = byId("pair-connect-port");
 let pc = { host: "", port: DEFAULT_PORT, configured: false };
 let view = "home";
 let busy = false;
@@ -55,8 +56,11 @@ function showView(next, focusTitle = true) {
   if (next !== view) {
     pairingCode.value = "";
     pairingPort.value = "";
+    pairingPort.setCustomValidity("");
+    pairingConnectPort.value = next === "pair" ? connectPort.value : "";
+    pairingConnectPort.setCustomValidity("");
     keyInput.value = "";
-    byId("pair-form").querySelector("details").open = false;
+    byId("pair-form").querySelector("details").open = Boolean(pairingConnectPort.value);
   }
   for (const section of ["home", "settings", "pair"]) {
     byId(section).hidden = section !== next;
@@ -126,6 +130,8 @@ async function runAdb(pair) {
   if (busy) return;
   const port = portValue(pair ? pairingPort : connectPort);
   if (port === undefined) return;
+  const connectAfterPair = pair ? portValue(pairingConnectPort) : null;
+  if (connectAfterPair === undefined) return;
   const button = pair ? byId("pair-form").querySelector("button") : primary;
   const code = pairingCode.value;
   showFeedback(view);
@@ -133,7 +139,7 @@ async function runAdb(pair) {
   let reply;
   try {
     reply = pair
-      ? await invoke("pair_phone", { port, code })
+      ? await invoke("pair_phone", { port, code, connectPort: connectAfterPair })
       : await invoke("connect_phone", { port });
   } catch (err) {
     reply = { ok: false, message: errorMessage(err) };
@@ -180,8 +186,12 @@ for (const button of document.querySelectorAll("[data-back]")) button.addEventLi
 hostInput.addEventListener("input", refreshKeyHint);
 companionPort.addEventListener("input", refreshKeyHint);
 connectPort.addEventListener("input", updatePortState);
-for (const input of [companionPort, connectPort, pairingPort]) {
+for (const input of [companionPort, connectPort, pairingPort, pairingConnectPort]) {
   input.addEventListener("input", () => input.setCustomValidity(""));
+  input.addEventListener("invalid", () => {
+    const details = input.closest("details");
+    if (details) details.open = true;
+  });
 }
 window.addEventListener("popstate", (event) => showView(event.state?.view || "home"));
 window.addEventListener("keydown", (event) => {

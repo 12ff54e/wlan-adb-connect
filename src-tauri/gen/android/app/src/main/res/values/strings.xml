@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">"Wi-Fi ADB"</string>
+    <string name="main_activity_title">"Wi-Fi ADB"</string>
+</resources>

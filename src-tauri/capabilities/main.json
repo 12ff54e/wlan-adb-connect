@@ -1,0 +1,6 @@
+{
+  "identifier": "main-window",
+  "description": "Allow the bundled phone interface to use Tauri IPC.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
