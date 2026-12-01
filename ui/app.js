@@ -13,6 +13,8 @@ const pairingConnectPort = byId("pair-connect-port");
 let pc = { host: "", port: DEFAULT_PORT, configured: false };
 let view = "home";
 let busy = false;
+let permissionCheck = 0;
+let requestingPermission = false;
 
 function invoke(command, args) {
   if (!window.__TAURI__?.core?.invoke) {
@@ -31,6 +33,45 @@ function showFeedback(section, message = "", ok = true) {
 function errorMessage(err) {
   return typeof err === "string" ? err : err?.message || "The request failed. Try again.";
 }
+
+function renderDiscoveryPermission(state) {
+  byId("discovery-option").hidden = state !== "prompt" && state !== "denied";
+  byId("discovery-hint").textContent = state === "denied"
+    ? "If no prompt opens, allow local network access in Android Settings under Apps → Wi-Fi ADB → Permissions. You can also enter the port manually."
+    : "Let this phone find its wireless debugging ports when they change.";
+}
+
+async function checkDiscoveryPermission() {
+  if (document.hidden || requestingPermission) return;
+  const check = ++permissionCheck;
+  try {
+    const state = await invoke("get_discovery_permission");
+    if (check === permissionCheck) renderDiscoveryPermission(state);
+  } catch {
+    // Keep the last known state. Returning to the app checks the permission again.
+  }
+}
+
+byId("allow-discovery").addEventListener("click", async () => {
+  if (busy) return;
+  const button = byId("allow-discovery");
+  ++permissionCheck;
+  requestingPermission = true;
+  setBusy(true, button, "Waiting for Android…");
+  try {
+    const state = await invoke("request_discovery_permission");
+    renderDiscoveryPermission(state);
+    const enabled = state === "granted" || state === "unneeded";
+    showFeedback("home", enabled ? "Local discovery is available." : "Local discovery permission is off.", enabled);
+  } catch (err) {
+    showFeedback("home", errorMessage(err), false);
+  } finally {
+    setBusy(false, button);
+    requestingPermission = false;
+    if (byId("discovery-option").hidden && view === "home") primary.focus({ preventScroll: true });
+  }
+});
+document.addEventListener("visibilitychange", checkDiscoveryPermission);
 
 function renderPc() {
   byId("pc-name").textContent = pc.configured ? pc.host : "No PC saved";
@@ -211,3 +252,4 @@ async function loadPc() {
   }
 }
 loadPc();
+checkDiscoveryPermission();

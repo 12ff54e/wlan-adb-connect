@@ -5,7 +5,7 @@ Connect a Windows PC to your Android 11+ phone with one tap. The phone finds its
 ## Set up once
 
 1. Install Android SDK Platform-Tools on the PC. Run `wlan-adb-companion.exe` and keep it running. The companion prints a suggested PC address and the setup key on first use. If the PC has several adapters, use the IPv4 address the phone can reach. The default companion port is `47831`. If Windows asks about the firewall, allow access on the network you use for debugging. [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
-2. Install the APK on the phone. Open **Wi-Fi ADB → Set up PC** and save the PC address, companion port and 43-character key. To display the key again, run `wlan-adb-companion.exe --show-key`.
+2. Install the APK on the phone. Open **Wi-Fi ADB → Set up PC** and save the PC address, companion port and 43-character key. To display the key again, run `wlan-adb-companion.exe --show-key`. On Android 17 or newer, tap **Allow local discovery** and grant Android's Nearby devices permission so the app can find the port and reach your LAN. [Android local-network permission](https://developer.android.com/privacy-and-security/local-network-permission)
 3. Enable **Developer options → Wireless debugging** on the phone. If Android already lists this PC under **Paired devices**, tap **Connect** in Wi-Fi ADB.
 4. For a new pairing, put Wi-Fi ADB and Android Settings in split screen first. In Settings, open **Wireless debugging → Pair device with pairing code** and keep the dialog open. In Wi-Fi ADB, tap **Pair this phone**, enter the six digits and tap **Pair phone**. The PC pairs and then tries to connect. [Android wireless debugging](https://developer.android.com/tools/adb#wireless)
 
@@ -33,7 +33,7 @@ The companion looks for ADB on `PATH`, in the configured Android SDK, beside its
 
 ## Build from source
 
-Install Rust, Cargo's Tauri 2 CLI, a JDK, and the Android SDK with platform 36, build tools and an NDK. Set `JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` to their installation directories. The native project is included in this repository. [Tauri Android prerequisites](https://v2.tauri.app/start/prerequisites/#android)
+Install Rust, Cargo's Tauri 2 CLI, JDK 17 or 21, and the Android SDK. Install platforms 37.0 (app) and 36 (Tauri library), Android Build-Tools and an NDK. Set `JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` to their installation directories. The native project is included in this repository. [Tauri Android prerequisites](https://v2.tauri.app/start/prerequisites/#android)
 
 ```powershell
 rustup target add aarch64-linux-android

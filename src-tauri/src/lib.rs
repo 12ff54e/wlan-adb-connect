@@ -76,6 +76,36 @@ async fn connect_phone(app: AppHandle, port: Option<u16>) -> Result<Reply, Strin
     dispatch(app, Request::Connect { port }).await
 }
 
+#[cfg(target_os = "android")]
+async fn permission(app: AppHandle, method: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Permission {
+        status: String,
+    }
+    let reply: Permission = app
+        .state::<Wifi>()
+        .0
+        .run_mobile_plugin_async(method, ())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(reply.status)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn permission(_: AppHandle, _: &str) -> Result<String, String> {
+    Ok("unneeded".into())
+}
+
+#[tauri::command]
+async fn get_discovery_permission(app: AppHandle) -> Result<String, String> {
+    permission(app, "discoveryPermission").await
+}
+
+#[tauri::command]
+async fn request_discovery_permission(app: AppHandle) -> Result<String, String> {
+    permission(app, "requestDiscoveryPermission").await
+}
+
 #[tauri::command]
 async fn pair_phone(
     app: AppHandle,
@@ -111,6 +141,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_pc,
             settings::save_pc,
+            get_discovery_permission,
+            request_discovery_permission,
             connect_phone,
             pair_phone
         ])

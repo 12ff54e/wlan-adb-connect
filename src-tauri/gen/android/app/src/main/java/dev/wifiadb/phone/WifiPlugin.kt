@@ -1,6 +1,7 @@
 package dev.wifiadb.phone
 
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -14,6 +15,8 @@ import android.os.SystemClock
 import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -33,6 +36,8 @@ import kotlin.concurrent.thread
 private const val PAIRING = "_adb-tls-pairing._tcp"
 private const val CONNECT = "_adb-tls-connect._tcp"
 private const val DISCOVERY_MS = 4000L
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+private const val LOCAL_NETWORK_ALIAS = "localNetwork"
 
 @InvokeArg
 internal class InspectArgs {
@@ -84,10 +89,38 @@ private fun debug(message: String) {
     if (BuildConfig.DEBUG) Log.d("WifiAdbDiscovery", message)
 }
 
-@TauriPlugin
+@TauriPlugin(
+    permissions = [Permission(strings = [LOCAL_NETWORK], alias = LOCAL_NETWORK_ALIAS)],
+)
 class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     private val main = Handler(Looper.getMainLooper())
     private var current: Discovery? = null
+
+    private fun discoveryStatus(missing: String): String = when {
+        Build.VERSION.SDK_INT < 37 -> "unneeded"
+        activity.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED -> "granted"
+        else -> missing
+    }
+
+    @Command
+    fun discoveryPermission(invoke: Invoke) {
+        invoke.resolve(JSObject().put("status", discoveryStatus("prompt")))
+    }
+
+    @Command
+    fun requestDiscoveryPermission(invoke: Invoke) {
+        val status = discoveryStatus("prompt")
+        if (status == "prompt") {
+            requestPermissionForAlias(LOCAL_NETWORK_ALIAS, invoke, "localNetworkPermissionResult")
+        } else {
+            invoke.resolve(JSObject().put("status", status))
+        }
+    }
+
+    @PermissionCallback
+    fun localNetworkPermissionResult(invoke: Invoke) {
+        invoke.resolve(JSObject().put("status", discoveryStatus("denied")))
+    }
 
     @Suppress("DEPRECATION")
     private fun wifiLink(): WifiLink {

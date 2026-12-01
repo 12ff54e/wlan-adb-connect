@@ -15,13 +15,19 @@ val tauriProperties = Properties().apply {
 }
 
 android {
-    compileSdk = 36
+    compileSdk = 37
+    System.getenv("NDK_HOME")?.let { path ->
+        ndkPath = path
+        val ndkInfo = Properties()
+        file("$path/source.properties").inputStream().use { ndkInfo.load(it) }
+        ndkVersion = ndkInfo.getProperty("Pkg.Revision")
+    }
     namespace = "dev.wifiadb.phone"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "dev.wifiadb.phone"
         minSdk = 30
-        targetSdk = 36
+        targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
@@ -47,7 +53,7 @@ android {
 }
 
 kotlin {
-    compilerOptions { jvmTarget = JvmTarget.JVM_1_8 }
+    compilerOptions { jvmTarget = JvmTarget.JVM_11 }
 }
 
 rust {

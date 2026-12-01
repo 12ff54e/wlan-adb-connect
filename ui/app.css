@@ -110,6 +110,8 @@ details[open] > summary .value + .chevron { transform: rotate(-45deg); }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .inset { padding: 0 16px 16px; }
+#discovery-option .row { color: var(--mint); font-weight: 550; }
+#discovery-option .field-hint { margin: -2px 0 0; }
 .intro { margin: -6px 0 18px; }
 .back { margin: -12px 0 10px; }
 label { display: block; margin-bottom: 7px; font-weight: 550; font-size: .93rem; }
