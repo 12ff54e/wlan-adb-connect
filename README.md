@@ -37,7 +37,7 @@ The phone remembers the last connection port that the PC verified with ADB. On t
 
 Both ports can be entered by hand if discovery fails. **Connection port** is the number after the colon beside **IP address & Port** on the main Wireless debugging screen. **Pairing port** appears beside the six-digit code in the pairing dialog. The app gives the values you enter priority. If Android rotates the port on a network that blocks discovery and the PC has no live connection, enter the new connection port once. After a successful connection, clear the field to return to **Automatic**.
 
-With a VPN active, the app first tries the PC through a socket bound to Wi-Fi, then tries Android's default route. The PC must also be able to connect back to the phone's Wi-Fi address. If the VPN blocks LAN traffic, enable its LAN-access option or use a network policy that permits local debugging. Guest Wi-Fi with client isolation can also block the return connection. [Android VPN routing](https://developer.android.com/develop/connectivity/vpn#bypass-vpn)
+With a VPN active, the app first tries the PC through a socket bound to Wi-Fi, then tries Android's default route. Some VPNs require all app traffic to use the tunnel. If the PC address times out, enable LAN access in the VPN or exclude **Wi-Fi ADB** (`dev.wifiadb.phone`) in the VPN's per-app settings and apply the change. Other apps can keep using the VPN. The PC must also be able to reach the phone's Wi-Fi address. Guest Wi-Fi with client isolation can block that connection. [Android VPN routing](https://developer.android.com/develop/connectivity/vpn#bypass-vpn)
 
 ## Companion options
 
