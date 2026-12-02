@@ -8,6 +8,7 @@
     "withGlobalTauri": true,
     "windows": [{
       "label": "main", "title": "Wi-Fi ADB Companion",
+      "browserAcceleratorKeys": false,
       "width": 720, "height": 624, "minWidth": 440, "minHeight": 440, "center": true
     }],
     "security": {

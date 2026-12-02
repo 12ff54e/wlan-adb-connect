@@ -1,5 +1,13 @@
 "use strict";
 
+// Keep focus in the window without letting keystrokes activate or navigate controls.
+for (const type of ["keydown", "keypress", "keyup"]) {
+  window.addEventListener(type, (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true });
+}
+
 const byId = (id) => document.getElementById(id);
 const invoke = (name) => window.__TAURI__.core.invoke(name);
 const copy = byId("copy");
@@ -208,10 +216,7 @@ copy.addEventListener("click", async () => {
 byId("show-qr").addEventListener("click", startQr);
 byId("qr-new").addEventListener("click", startQr);
 byId("qr-close").addEventListener("click", closeQr);
-qrDialog.addEventListener("cancel", (event) => {
-  event.preventDefault();
-  closeQr();
-});
+qrDialog.addEventListener("cancel", (event) => event.preventDefault());
 byId("hide").addEventListener("click", async () => {
   try { await invoke("hide_to_tray"); } catch (error) { showError(message(error)); }
 });
