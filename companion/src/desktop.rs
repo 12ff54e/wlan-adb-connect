@@ -2,12 +2,77 @@ use crate::{
     qr_pair::QrView,
     service::{Service, Snapshot},
 };
+use std::io;
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, Window, WindowEvent};
+use webview2_com::AcceleratorKeyPressedEventHandler;
+use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, HHOOK, WH_KEYBOARD,
+};
+
+struct WindowKeyboardFilter(HHOOK);
+
+impl WindowKeyboardFilter {
+    fn install() -> io::Result<Self> {
+        // The Tauri event loop and the native tray menu run on this thread.
+        let hook = unsafe {
+            SetWindowsHookExW(
+                WH_KEYBOARD,
+                Some(ignore_key),
+                std::ptr::null_mut(),
+                GetCurrentThreadId(),
+            )
+        };
+        if hook.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(hook))
+    }
+}
+
+unsafe extern "system" fn ignore_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        return 1;
+    }
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+impl Drop for WindowKeyboardFilter {
+    fn drop(&mut self) {
+        unsafe { UnhookWindowsHookEx(self.0) };
+    }
+}
+
+fn block_webview_accelerators(
+    window: &tauri::WebviewWindow,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (registered, result) = std::sync::mpsc::channel();
+    window.with_webview(move |webview| {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                unsafe { args.SetHandled(true)? };
+            }
+            Ok(())
+        }));
+        // The controller owns the handler until the companion window is destroyed.
+        let mut token = 0;
+        let registration = unsafe {
+            webview
+                .controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token)
+        };
+        let _ = registered.send(registration);
+    })?;
+    // Wry runs with_webview inline on the setup thread. Avoid blocking its message loop.
+    result.try_recv()??;
+    Ok(())
+}
 
 #[tauri::command]
 fn companion_status(window: Window, service: State<'_, Arc<Service>>) -> Result<Snapshot, String> {
@@ -52,11 +117,17 @@ fn show_main_window(app: &AppHandle) {
 }
 
 pub fn run(listen: SocketAddrV4, adb: PathBuf) -> Result<(), String> {
+    let _keyboard = WindowKeyboardFilter::install()
+        .map_err(|e| format!("Could not configure keyboard input for the companion: {e}"))?;
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app)
         }))
         .setup(move |app| {
+            let window = app
+                .get_webview_window("main")
+                .ok_or("Missing companion window")?;
+            block_webview_accelerators(&window)?;
             let show = MenuItem::with_id(app, "show", "Show companion", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit companion", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
