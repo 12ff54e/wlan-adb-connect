@@ -1,0 +1,146 @@
+name: Build apps
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the app version on the default branch as a new release
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Check embedded web frontends
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check scripts and embedded assets
+        run: |
+          for frontend in ui companion/ui; do
+            node --check "$frontend/app.js"
+            test -s "$frontend/index.html"
+            test -s "$frontend/app.css"
+          done
+
+  windows:
+    name: Build Windows x64 companion
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and test the release
+        run: |
+          cargo build --locked --release -p wlan-adb-companion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --release
+      - name: Check symbols and package the companion with ADB
+        run: |
+          $headers = llvm-readobj --file-headers --sections target/release/wlan-adb-companion.exe
+          if ($LASTEXITCODE -ne 0 -or !($headers -match '^\s*SymbolCount: 0$') -or ($headers -match '^\s*Name: \.(z?debug|stab)')) {
+            throw 'The companion must be a stripped PE executable.'
+          }
+          ./scripts/package-windows.ps1 -PlatformTools "$env:ANDROID_HOME/platform-tools"
+          Compress-Archive -Path dist/* -DestinationPath Wi-Fi-ADB-Companion-windows-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: Wi-Fi-ADB-Companion-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  android:
+    name: Build Android arm64 APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Android and the Tauri CLI
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          sdkmanager 'platforms;android-36' 'platforms;android-37.0' 'build-tools;37.0.0'
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o cli.tgz https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.11.4/cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          echo '6864602a34292aa6f2ad40ae019eebe5c1064d6c623fe20696a8a8974067e60b  cli.tgz' | sha256sum --check
+          tar -xzf cli.tgz -C "$HOME/.cargo/bin"
+          cargo tauri --version
+      - name: Build the release APK
+        working-directory: src-tauri
+        run: cargo tauri android build --ci --apk --target aarch64 -- --locked
+      - name: Check packaged native symbols and align the APK
+        run: |
+          set -euo pipefail
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          unzip -p "$apk" lib/arm64-v8a/libwifi_adb_phone_lib.so > "$RUNNER_TEMP/phone.so"
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -SW "$RUNNER_TEMP/phone.so" > "$RUNNER_TEMP/sections"
+          grep -qE '\] +\.dynsym ' "$RUNNER_TEMP/sections"
+          if grep -qE '\] +\.(symtab |z?debug|stab)' "$RUNNER_TEMP/sections"; then
+            echo 'The APK contains native debug symbols.' >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Sign and verify the APK
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_RELEASE_SIGNING: ${{ secrets.ANDROID_RELEASE_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir=$(mktemp -d)
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          printf '%s' "$ANDROID_RELEASE_SIGNING" | jq -er .keystore | base64 --decode > "$signing_dir/release.p12"
+          export APK_STORE_PASSWORD
+          APK_STORE_PASSWORD=$(printf '%s' "$ANDROID_RELEASE_SIGNING" | jq -er .password)
+          unset ANDROID_RELEASE_SIGNING
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk=Wi-Fi-ADB-android-arm64.apk
+          "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-key-alias wifi-adb --ks-pass env:APK_STORE_PASSWORD --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: android
+          path: Wi-Fi-ADB-android-arm64.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish release downloads
+    if: github.event_name == 'push' || (inputs.publish && github.ref_name == github.event.repository.default_branch)
+    needs: [web, windows, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: publish-app-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: downloads
+      - name: Publish the verified APK and Windows ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag="v$(jq -er .version src-tauri/tauri.conf.json)"
+          test "$tag" = "v$(jq -er .version companion/tauri.conf.json)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$tag" = "$GITHUB_REF_NAME"; fi
+          existing_tag=$(git ls-remote origin "refs/tags/$tag")
+          if [[ -n "$existing_tag" ]]; then
+            test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --title "Wi-Fi ADB $tag" --notes 'Install the arm64 APK on Android. On Windows, extract the ZIP and run wlan-adb-companion.exe alongside the bundled ADB files.'
+          fi
+          if [[ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" --repo "$repo" --clobber downloads/android/Wi-Fi-ADB-android-arm64.apk downloads/windows/Wi-Fi-ADB-Companion-windows-x64.zip
+            gh release edit "$tag" --repo "$repo" --draft=false
+          fi

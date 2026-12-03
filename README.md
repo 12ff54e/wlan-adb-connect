@@ -2,6 +2,8 @@
 
 Connect a Windows PC to your Android 11+ phone with one tap. The phone finds its own Wireless debugging port and contacts a saved PC. The PC uses the address it sees on that connection, so changing the phone's Wi-Fi address requires no setup.
 
+Download the arm64 APK and the Windows x64 ZIP from [GitHub Releases](https://github.com/12ff54e/wlan-adb-connect/releases/latest). The ZIP includes ADB. If the phone already has a locally signed development build, Android requires you to uninstall it before installing the first release APK. Uninstalling clears the phone app's saved PC settings.
+
 ## Set up once
 
 1. Open `wlan-adb-companion.exe` on the PC. The Windows folder includes `adb.exe` and its DLLs. Keep these files together if you move it. Under **PC listener**, find the address your phone can reach. The default port is `47831`. If Windows asks about the firewall, allow access on the network you use for debugging.
@@ -53,6 +55,8 @@ The companion uses the copy of ADB beside its executable first. If you remove it
 Use `--headless` to serve previously linked phones from a terminal. For legacy clients, `--show-key` prints the persistent credential. Windows stores it in `%LOCALAPPDATA%\wlan-adb-connect\companion.key`. The phone stores it in private app data with Android backup disabled.
 
 ## Build from source
+
+The **Build apps** GitHub Actions workflow checks both web frontends and builds them into the apps. Pull requests build both native targets. A manual run also signs the APK with the repository's Android release key. To publish, choose **Run workflow** on the default branch and select **Publish**, or push a version tag such as `v0.1.1` that matches both app versions. Releases contain the signed APK and portable Windows ZIP. The workflow verifies symbol stripping in both native binaries.
 
 Install Rust, Cargo's Tauri 2 CLI, JDK 17 or 21, and the Android SDK. Install platforms 37.0 (app) and 36 (Tauri library), Android Build-Tools and an NDK. Set `JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` to their installation directories. The native project is included in this repository. [Tauri Android prerequisites](https://v2.tauri.app/start/prerequisites/#android)
 
